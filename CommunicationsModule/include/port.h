@@ -15,4 +15,6 @@ int poll_port(int fd, volatile sig_atomic_t *running);
 /* Write all n bytes to fd. Returns 0 on success, -1 on error. */
 int write_all(int fd, const uint8_t *buf, size_t n);
 
+int identify_port(int fd, int timeout_ms);
+
 #endif

@@ -10,6 +10,9 @@
 #include "parser.h"
 #include "packet_handler.h"
 
+#define PKT_I_AM 1 //placeholder
+#define PKT_WHO_ARE_YOU 11 //placeholder
+
 static pthread_mutex_t write_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static speed_t to_speed(int baud)
@@ -24,6 +27,7 @@ static speed_t to_speed(int baud)
     }
 }
 
+//opens ports and establishes recipient module identity
 int open_port(const char *dev, int baud)
 {
     speed_t speed = to_speed(baud);
@@ -111,4 +115,32 @@ int write_all(int fd, const uint8_t *buf, size_t n)
     }
     pthread_mutex_unlock(&write_lock);
     return result;
+}
+
+int identify_port(int fd, int timeout_ms)
+{
+    uint8_t request[] = { UART_HEADER_BYTE, 1, PKT_WHO_ARE_YOU, PKT_WHO_ARE_YOU };
+    if (write_all(fd, request, sizeof request) != 0){
+        printf("write failed");
+        return -1;
+    }
+
+    uint8_t buf[256];
+    size_t len = 0;
+    struct pollfd pfd = { .fd = fd, .events = POLLIN };
+
+    while (len < sizeof buf && poll(&pfd, 1, timeout_ms) > 0) {
+        ssize_t n = read(fd, buf + len, sizeof buf - len);
+        if (n <= 0)
+            break;
+        len += n;
+
+        // Look for the reply anywhere in what we have received so far
+        for (size_t i = 0; i + 4 < len; i++) {
+            if (buf[i] == UART_HEADER_BYTE && buf[i + 1] == 2 && buf[i + 2] == PKT_I_AM
+                && buf[i + 4] == (PKT_I_AM ^ buf[i + 3]))
+                return buf[i + 3];
+        }
+    }
+    return -1;
 }
