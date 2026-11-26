@@ -4,6 +4,7 @@
 #include "pwm.h"
 #include "uart.h"
 #include "parser.h"
+#include "dispatch.h"
 
 uint8_t rx_tail = 0;
 volatile uint8_t rx_head = 0;

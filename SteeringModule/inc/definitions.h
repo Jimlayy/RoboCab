@@ -1,4 +1,5 @@
-#pragma once
+#ifndef DEFINITIONS_H
+#define DEFINITIONS_H
 
 #include "uart_definitions.h"
 #include <stdbool.h>
@@ -12,6 +13,7 @@ int uart_putchar(char c, FILE *stream);
 
 #define MYUBBR ((F_CPU / 16 + BAUD_RATE / 2) / BAUD_RATE - 1)
 #define MESSAGE_ID_IDX 0
+#define PORT_ID_MSG_ID 11
 
 typedef enum {
     MOTOR_SERVO_MSG_ID = 1,
@@ -47,3 +49,5 @@ typedef enum {
 
 // Other
 #define ARRAY_SIZE(arr) (sizeof(arr) / sizeof(arr[0]))
+
+#endif

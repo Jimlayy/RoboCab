@@ -10,9 +10,6 @@
 #include "parser.h"
 #include "packet_handler.h"
 
-#define PKT_I_AM 1 //placeholder
-#define PKT_WHO_ARE_YOU 11 //placeholder
-
 static pthread_mutex_t write_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static speed_t to_speed(int baud)
@@ -137,8 +134,8 @@ int identify_port(int fd, int timeout_ms)
 
         // Look for the reply anywhere in what we have received so far
         for (size_t i = 0; i + 4 < len; i++) {
-            if (buf[i] == UART_HEADER_BYTE && buf[i + 1] == 2 && buf[i + 2] == PKT_I_AM
-                && buf[i + 4] == (PKT_I_AM ^ buf[i + 3]))
+            if (buf[i] == UART_HEADER_BYTE && buf[i + 1] == 2 && buf[i + 2] == COM_MODULE_PORT_ID
+                && buf[i + 4] == (COM_MODULE_PORT_ID ^ buf[i + 3]))
                 return buf[i + 3];
         }
     }

@@ -16,6 +16,7 @@ void uart_init(){
     UCSR0B = (1<<RXCIE0)|(1<<RXEN0);
     /* Set frame format: 8data, 1stop bit */
     UCSR0C = (3<<UCSZ00);
+
     sei();
 }
 
@@ -27,4 +28,16 @@ uint8_t read_uart_byte(volatile uint8_t *rx_tail, volatile uint8_t rx_buffer[UAR
     uint8_t data = rx_buffer[*rx_tail];
     *rx_tail = (*rx_tail + 1) % UART_MAX_PAYLOAD_LENGTH; // calculate new tail
     return data;
+}
+
+void send_port_identifier(){
+    uint8_t len = 2;
+    uint8_t msg_id = COM_MODULE_PORT_ID;
+    uint8_t checksum = msg_id ^ FD_STEERING_MODULE;
+    uint8_t packet[] = {UART_HEADER_BYTE, len, msg_id, FD_STEERING_MODULE, checksum};
+
+    for (size_t i = 0; i < ARRAY_SIZE(packet); i++){
+        while (!(UCSR0A & (1<<UDRE0))); // wait for UART to become available
+        UDR0 = packet[i];
+    }
 }

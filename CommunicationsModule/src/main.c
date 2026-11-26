@@ -64,10 +64,10 @@ static int initialize_ports(int* sensor_fd, int* steering_fd){
     }
 
     switch (identify_port(fd0, 1000)){
-    case 1:
+    case FD_SENSOR_MODULE:
         *sensor_fd = fd0;
         break;
-    case 2:
+    case FD_STEERING_MODULE:
         *steering_fd = fd0;
         break;
     default:
@@ -78,10 +78,10 @@ static int initialize_ports(int* sensor_fd, int* steering_fd){
     }
 
     switch (identify_port(fd1, 1000)){
-    case 1:
+    case FD_SENSOR_MODULE:
         *sensor_fd = fd1;
         break;
-    case 2:
+    case FD_STEERING_MODULE:
         *steering_fd = fd1;
         break;
     default:
