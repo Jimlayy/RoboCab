@@ -9,6 +9,7 @@ Services running on the pi:
 
 robocab-camera
 roboca-server
+robocab-comm
 
 If multiple users are connected to the server messages from anyone but the first connection will not be sent. Please close old connections or restart the pi with "systemctl restart robocab-server"
 
