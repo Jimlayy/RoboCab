@@ -15,7 +15,7 @@ from collections import deque
 
 EVENT_FRAMES = 3                        # a state must hold this many frames before it counts
 STOP_MAX_ANGLE = 20                     # degrees from horizontal for a line to count as a stop line
-SOCKET_PATH = "/tmp/vision_events.sock" # the receiving process binds to this path
+SOCKET_PATH = "/tmp/robocab_cmd.sock" # the receiving process binds to this path
 
 
 def is_horizontal(line, max_angle=STOP_MAX_ANGLE):
