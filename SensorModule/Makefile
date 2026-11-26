@@ -1,19 +1,20 @@
 MCU=atmega1284p
-F_CPU=8000000UL
+F_CPU=16000000UL
 
 CC=avr-gcc
 OBJCOPY=avr-objcopy
 TARGET=main
 
 # Directories
-SRC_DIR1 = src-1284
+SRC_DIR1 = Sensor
 SRC_DIR2 = ../Common/logic
-INC_DIR1 = inc
+INC_DIR1 = Sensor
 INC_DIR2 = ../Common/logic
-BUILD_DIR = build-1284
+INC_DIR3 = ../CommunicationsModule/include
+BUILD_DIR = build
 
 # Added -I${INC_DIR2} so the compiler finds the headers in the Common logic folder
-CFLAGS=-std=c99 -Wall -g -Os -mmcu=${MCU} -DF_CPU=${F_CPU} -I${INC_DIR1} -I${INC_DIR2}
+CFLAGS=-std=c99 -Wall -g -Os -mmcu=${MCU} -DF_CPU=${F_CPU} -I${INC_DIR1} -I${INC_DIR2} -I$(INC_DIR3)
 
 # Find all .c files in both directories
 SRCS1=$(wildcard ${SRC_DIR1}/*.c)

@@ -1,8 +1,10 @@
 #include <avr/io.h>
 #include <avr/interrupt.h>
 
+#include "definitions.h"
 #include "pwm.h"
 #include "uart.h"
+#include "uart_common.h"
 #include "parser.h"
 #include "dispatch.h"
 
@@ -16,7 +18,6 @@ int main(void) {
 	sei();	// enable global interrupts	
 	parser_init(&uart_parser, dispatch_data);
 
-	DDRD |= (1 << PD6) | (1 << PD7);
 	// motor
 	init_motor();
 
@@ -26,6 +27,7 @@ int main(void) {
 	// init uart with BAUD_RATE
 	uart_init();
 	init_custom_stdout();
+
     while (1) {
 		while (uart_read_available(rx_head, rx_tail)){
 			uint8_t byte = read_uart_byte(&rx_tail, rx_recieve_buffer);	

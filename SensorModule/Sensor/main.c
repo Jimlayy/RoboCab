@@ -1,14 +1,22 @@
 #include "DistanceSensor.h"
 #include "Odometry.h"
 #include "IMU.h"
-#include "../../Common/Logic/uart_definitions.h"
-#include "../../CommunicationsModule/include/protocol.h"
+#include "protocol.h"
+#include "uart_common.h"
+#include "parser.h"
+#include "uart_send.h"
 
-#define F_CPU 16000000UL
+// #define F_CPU 16000000UL (Moved to makefile, better if F_CPU has to be used across several files)
 #define WHEEL_CIRCUMFERENCE_MM 120      // not measured yet (D-23): prints pulses only
 #define STOP_TIMEOUT_MS 1000          // provisional (D-25)
 #define SENSOR_DEBUG 0					// Readable data in tera term
 #define HIGH_BAUD 115200
+
+// initialize variables for circular buffer for reading uart messages
+uint8_t rx_tail = 0;
+volatile uint8_t rx_head = 0;
+volatile uint8_t rx_recieve_buffer[UART_MAX_PAYLOAD_LENGTH];
+parser_t uart_parser;
 
 
 // custom output function
@@ -95,7 +103,7 @@ void send_packet(odometry_sample_t odo, uint16_t dist, imu_sample_t imu)
 void init_UART() {
     UBRR0H = (unsigned char) (((F_CPU/16.0/BAUD_RATE)-1+0.5)/256);
     UBRR0L = (unsigned char) ((F_CPU/16.0/BAUD_RATE)-1+0.5); 
-    UCSR0B = (1<<TXEN0);                    // Enable TX
+    UCSR0B = (1<<TXEN0)|(1<<RXEN0)|(1<<RXCIE0);		// Enable TX, RX and RX Interrupt
     UCSR0C = (1<<UCSZ01)|(1<<UCSZ00);       // 8-bits,no parity, 1 stop bit
 }
 
@@ -112,10 +120,15 @@ int main(void) {
     init_odometry(); // For odometry: Pin 9 on IDC to PD2 and Pin 10 on IDC to PD3
 	init_ADC(); // PA2
 	init_IMU();
-	
-    sei();
+	parser_init(&uart_parser, parse_data);
 
+    sei();
     while(1) {
+		while (uart_read_available(rx_head, rx_tail)){
+			uint8_t byte = read_uart_byte(&rx_tail, rx_recieve_buffer);	
+			parser_feed(&uart_parser, byte);
+		}
+
         dist = sample_ADC();
 		odo = sample_odometry();
 		imu = sample_IMU();
@@ -147,6 +160,17 @@ int main(void) {
 		*/
 		
 	}
+}
+
+ISR(USART0_RX_vect){
+	uint8_t status = UCSR0A;
+	if ((status & 0x1C) != 0){	// if error detected
+		(void)UDR0;
+		return;
+	}
+
+	rx_recieve_buffer[rx_head] = UDR0;
+	rx_head = (rx_head + 1) % UART_MAX_PAYLOAD_LENGTH;
 }
 
 //TODO: Implement IMU_ok bool at the end of the payload
