@@ -45,6 +45,7 @@ static void save_command(const char *cmd)
 {
     printf("Saving command\n");
     char start[32], goal[32];
+    float left, right;
 
     printf("[cmd] received: '%s'\n", cmd);
 
