@@ -2,6 +2,7 @@
 #define DISPATCH_H
 
 #include <stdio.h>
+#include "definitions.h"
 #include "pwm.h"
 #include "uart.h"
 
