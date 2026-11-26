@@ -15,19 +15,72 @@
  * On exit, send a stop directive so the car is left standing still.
  */
 #include <stddef.h>
+#include <string.h>
 #include <time.h>
 #include <stdint.h>
 #include "command.h"
 #include "sensor_data.h"
 #include "packet_handler.h"
 #include "calculation_thread.h"
+#include "graph.h"
 #include <signal.h>
 #include <stdbool.h>
-//#include "graph.h"
 
 #define PERIOD_MS     50     // 20 decisions per second
 #define MANUAL_SPEED  100    // speed when driving by hand (your units)
 #define MANUAL_ANGLE  30     // steering angle for LEFT/RIGHT
+
+/* ---------- Auto mode tuning (all TODO: measure on the real car) ---------- */
+#define AUTO_SPEED          80    // motor speed 0..255 when following the lane
+#define AUTO_TURN_SPEED     60    // motor speed while turning in an intersection
+#define AUTO_TURN_ANGLE     300   // servo offset from 1500 while turning (open loop)
+#define OBSTACLE_DIST       200   // same unit as sd.distance (requirement 23)
+#define LANE_TARGET_PX      150   // wanted px from DOT to the line when only one line is seen
+#define CM_PER_PULSE        1.0f  // odometry: cm driven per Hall pulse
+#define NODE_MARGIN_CM      20.0f // start looking for the node this far before the edge ends
+#define TURN_MIN_CM         30.0f // drive at least this far in a turn before looking for lines
+
+/* Auto mode is a state machine. One call to auto_step() = one period. */
+typedef enum {
+    AUTO_IDLE,          // no route: stand still
+    AUTO_FOLLOW_LANE,   // drive along an edge, PD on the line distance
+    AUTO_AT_NODE,       // node reached (stop line / intersection): decide what to do
+    AUTO_TURN,          // drive through the intersection (open loop) until lines are back
+    AUTO_DONE           // goal reached: stand still
+} auto_phase_t;
+
+/* How to leave a node. U-turns are not allowed, so there is none. */
+typedef enum { TURN_STRAIGHT, TURN_RIGHT, TURN_LEFT } turn_t;
+
+/* TODO: the camera values do not reach this program yet. events.py sends JSON to
+ * /tmp/vision_events.sock, but only receiver.py listens. Make a vision thread
+ * (like command.c) that fills this struct, and move it to vision_data.h. */
+typedef struct {
+    bool    has_left, has_right;    // is a line seen on that side?
+    int16_t left_px, right_px;      // px from DOT_CORDS to the line
+    bool    stop_line;              // set by a "stop_line" event, cleared when read
+    bool    intersection;           // set by an "intersection" event, cleared when read
+    struct timespec timestamp;      // when the last frame arrived (for delta T)
+} vision_data_t;
+
+/* Everything auto mode remembers between periods */
+typedef struct {
+    auto_phase_t phase;
+    car_state_t  car;                 // from_node, to_node, dist_on_edge, route_index
+    int          route[MAX_ROUTE];
+    int          route_len;
+    uint32_t     odo_at_node;         // odometry pulses (average) when from_node was passed
+    turn_t       turn;                // turn being made in AUTO_TURN
+} auto_ctx_t;
+
+/* What auto_step decided this period */
+typedef struct {
+    bool     use_pd;        // true: send the lane error to the PD loop, false: speed/angle directly
+    bool     brake;
+    uint8_t  speed;
+    uint16_t angle;         // 1000..2000, only used when use_pd is false
+    int16_t  lane_error;    // only used when use_pd is true
+} auto_output_t;
 
 /* Translate a manual command into speed and steering angle */
 static void manual_directive(drive_cmd_t d, bool* motor_dir, bool* motor_brake, int16_t *speed, int16_t *angle)
@@ -38,6 +91,195 @@ static void manual_directive(drive_cmd_t d, bool* motor_dir, bool* motor_brake, 
     case DRIVE_LEFT:    *speed =  MANUAL_SPEED; *angle = 1500 - MANUAL_ANGLE; *motor_dir = 1; *motor_brake = 0; break;
     case DRIVE_RIGHT:   *speed =  MANUAL_SPEED; *angle = 1500 + MANUAL_ANGLE; *motor_dir = 1; *motor_brake = 0; break;
     default:            *speed = 0;             *angle = 1500;     *motor_dir = 1;     *motor_brake = 1;     break;  // STOP
+    }
+}
+
+/* ---------- Auto mode helpers ---------- */
+
+/* The edge a -> b, or NULL if there is no road between them */
+static const edge_t *find_edge(const graph_t *g, int a, int b)
+{
+    const node_t *n = &g->nodes[a];
+    for (int e = 0; e < n->num_edges; e++)
+        if (n->edges[e].to == b)
+            return &n->edges[e];
+    return NULL;
+}
+
+/* Change of heading at node 'via' when coming from 'from' and going to 'to'.
+ * N=0, E=1, S=2, W=3, so (out - in) mod 4 is 0 = straight, 1 = right, 3 = left
+ * and 2 = back the way we came. Returns -1 if one of the edges does not exist. */
+static int heading_change(const graph_t *g, int from, int via, int to)
+{
+    const edge_t *in  = find_edge(g, from, via);
+    const edge_t *out = find_edge(g, via, to);
+    if (!in || !out)
+        return -1;
+    return (out->leaves_as - in->leaves_as + 4) % 4;
+}
+
+/* True if the car can drive the whole route: every edge exists and no node
+ * makes the car turn back. Checked once when the route is planned. */
+static bool route_valid(const graph_t *g, const int *route, int len)
+{
+    if (len < 2 || !find_edge(g, route[0], route[1]))
+        return false;
+    for (int i = 1; i + 1 < len; i++) {
+        int h = heading_change(g, route[i - 1], route[i], route[i + 1]);
+        if (h < 0 || h == 2)
+            return false;
+    }
+    return true;
+}
+
+/* Turn at node 'via' when coming from 'from' and going to 'to'.
+ * The route must be valid (checked by route_valid in start_mission). */
+static turn_t turn_at(const graph_t *g, int from, int via, int to)
+{
+    int h = heading_change(g, from, via, to);
+    if (h == 1) return TURN_RIGHT;
+    if (h == 3) return TURN_LEFT;
+    return TURN_STRAIGHT;
+}
+
+/* Average of both wheels' pulse counters */
+static uint32_t odo_pulses(const sensor_data_t *sd)
+{
+    return (sd->odo_left_pulse + sd->odo_right_pulse) / 2;
+}
+
+/* TODO: map the GUI's node names ("A3") to graph indices, e.g. a name per node in map.txt */
+static int node_from_name(const char *name)
+{
+    (void)name;
+    return NO_NODE;
+}
+
+/* Lateral error from the camera. 0 = where we want to be, > 0 = too far right
+ * (choose the sign so it matches how the PD loop turns the servo).
+ * Returns false if no line is seen. */
+static bool lane_error(const vision_data_t *v, int16_t *error)
+{
+    if (v->has_left && v->has_right)        // both lines: stay in the middle
+        *error = (int16_t)((v->left_px - v->right_px) / 2);
+    else if (v->has_right)                  // only right line: keep LANE_TARGET_PX to it
+        *error = (int16_t)(LANE_TARGET_PX - v->right_px);
+    else if (v->has_left)                   // only left line
+        *error = (int16_t)(v->left_px - LANE_TARGET_PX);
+    else
+        return false;
+    return true;
+}
+
+/* New START: plan the route and start driving */
+static void start_mission(auto_ctx_t *ac, const graph_t *g, const command_data_t *cmd,
+                          const sensor_data_t *sd)
+{
+    int start = node_from_name(cmd->start);
+    int goal  = node_from_name(cmd->goal);
+
+    // start_prev = the node the car came from, i.e. which way the car faces.
+    // The first step may not go straight back to it (that would be a U-turn), but
+    // the route may come back to it later through a loop.
+    int start_prev = NO_NODE;
+    if (ac->phase == AUTO_DONE && ac->route_len >= 2 && ac->route[ac->route_len - 1] == start)
+        start_prev = ac->route[ac->route_len - 2];   // continue from where the last mission ended
+    else if (start != NO_NODE && g->nodes[start].num_edges > 0)
+        // First mission: the direction is set from assuming the car came from start's first neighbour.
+        start_prev = g->nodes[start].edges[0].to;
+
+    // TODO: goal_prev for pickup nodes that must be entered from one direction
+    ac->route_len = shortest_path_no_uturn(g, start_prev, start, goal, NO_NODE, ac->route);
+    // No route, already at the goal, or the map makes the car turn back somewhere
+    if (!route_valid(g, ac->route, ac->route_len)) {
+        ac->route_len = 0;
+        ac->phase = AUTO_IDLE;              // TODO: tell the GUI why the mission was refused
+        return;
+    }
+    ac->car.route_index  = 0;
+    ac->car.from_node    = ac->route[0];
+    ac->car.to_node      = ac->route[1];
+    ac->car.dist_on_edge = 0;
+    ac->odo_at_node      = odo_pulses(sd);
+    ac->phase            = AUTO_FOLLOW_LANE;
+}
+
+/* The car has passed to_node: move one step along the route */
+static void advance_route(auto_ctx_t *ac, const sensor_data_t *sd)
+{
+    ac->car.route_index++;
+    ac->car.from_node    = ac->route[ac->car.route_index];
+    ac->car.to_node      = (ac->car.route_index + 1 < ac->route_len)
+                           ? ac->route[ac->car.route_index + 1] : NO_NODE;
+    ac->car.dist_on_edge = 0;
+    ac->odo_at_node      = odo_pulses(sd);
+}
+
+/* One period of auto mode: update the state and decide what to send */
+static void auto_step(auto_ctx_t *ac, const graph_t *g, const sensor_data_t *sd,
+                      vision_data_t *v, auto_output_t *out)
+{
+    // Default: stand still
+    *out = (auto_output_t){ .use_pd = false, .brake = true, .speed = 0, .angle = 1500 };
+
+    ac->car.dist_on_edge = (odo_pulses(sd) - ac->odo_at_node) * CM_PER_PULSE;
+
+    switch (ac->phase) {
+    case AUTO_IDLE:
+    case AUTO_DONE:
+        break;
+
+    case AUTO_FOLLOW_LANE: {
+        const edge_t *e = find_edge(g, ac->car.from_node, ac->car.to_node);
+        bool near_node  = e && ac->car.dist_on_edge > e->length - NODE_MARGIN_CM;
+
+        // Node reached: camera sees the stop line / intersection, and odometry agrees.
+        // TODO: what if the camera misses it? (e.g. odometry far past e->length -> lost)
+        if (near_node && (v->stop_line || v->intersection)) {
+            ac->phase = AUTO_AT_NODE;
+            break;
+        }
+        int16_t err;
+        if (lane_error(v, &err)) {
+            out->use_pd     = true;
+            out->brake      = false;
+            out->speed      = AUTO_SPEED;
+            out->lane_error = err;
+        }
+        // else: no lines seen -> stand still (TODO: lost -> tell the GUI)
+        break;
+    }
+
+    case AUTO_AT_NODE:
+        advance_route(ac, sd);              // from_node is now the node we stand at
+        if (ac->car.to_node == NO_NODE) {   // that was the goal
+            ac->phase = AUTO_DONE;          // TODO: tell the GUI the mission is done
+            break;
+        }
+        ac->turn  = turn_at(g, ac->route[ac->car.route_index - 1],
+                            ac->car.from_node, ac->car.to_node);
+        ac->phase = AUTO_TURN;
+        break;
+
+    case AUTO_TURN:
+        out->brake = false;
+        out->speed = AUTO_TURN_SPEED;
+        if      (ac->turn == TURN_LEFT)  out->angle = 1500 - AUTO_TURN_ANGLE;
+        else if (ac->turn == TURN_RIGHT) out->angle = 1500 + AUTO_TURN_ANGLE;
+        else                             out->angle = 1500;
+
+        // Turn is done when we have driven a bit and see lines again
+        if (ac->car.dist_on_edge > TURN_MIN_CM && (v->has_left || v->has_right))
+            ac->phase = AUTO_FOLLOW_LANE;
+        break;
+    }
+
+    v->stop_line = v->intersection = false;   // events are only used once
+
+    if (sd->distance < OBSTACLE_DIST) {       // obstacle ahead (requirement 23) overrides everything
+        out->use_pd = false;
+        out->brake  = true;
+        out->speed  = 0;
     }
 }
 
@@ -53,13 +295,20 @@ static void wait_next_period(struct timespec *next)
 void *calculation_thread(void *ctx)
 {
     //context need from main
-    calc_args_t *a = ctx; 
+    calc_args_t *a = ctx;
     //data acquired from sensors
     command_data_t cmd;
     sensor_data_t  sd;
+    vision_data_t  vd = {0};    // TODO: vision_data_get(&vd) each period
     //parameters to send to the steering module. Angle is 1000 to 2000 where 1500 is middle.
     bool direction, brake;
     int16_t speed, angle;
+
+    static graph_t graph;       // static: too big for the thread stack
+    static auto_ctx_t ac;       // zeroed: AUTO_IDLE
+    auto_output_t out;
+    if (construct_graph(&graph) != 0)
+        return NULL;
 
     // get the current time and set the clock to it
     struct timespec next;
@@ -73,21 +322,24 @@ void *calculation_thread(void *ctx)
             manual_directive(cmd.drive, &direction, &brake, &speed, &angle);
             send_manual_steering(a->steering_fd, direction, brake, speed, angle);
         } else {
-            if (cmd.new_mission) {
-                // look up cmd.start / cmd.goal in the map, run shortest_path_no_uturn,
-                // store the route and reset the route index
+            if (cmd.new_mission)
+                start_mission(&ac, &graph, &cmd, &sd);
+
+            auto_step(&ac, &graph, &sd, &vd, &out);
+
+            if (out.use_pd) {
+                // TODO: delta T = time between the last two camera frames (ms, max 100).
+                // TODO: the packet format here and in the steering module differ, see below.
+                send_autonomous_steering(a->steering_fd, PERIOD_MS, 0 /* LINE_DISTANCE */,
+                                         (uint16_t)out.lane_error);
+            } else {
+                send_manual_steering(a->steering_fd, 1, out.brake, out.speed, out.angle);
             }
-            // localisation: advance along the route when the next node is confirmed
-            // decide speed and angle from the route, camera and sensor data
-            speed = 0; angle = 1500;           // TODO: the real decision
-            if (sd.distance < 200)          // obstacle ahead (requirement 23)
-                speed = 0;
         }
 
-        //send_steering(a->steering_fd, speed, angle);
         wait_next_period(&next);
     }
 
-    //send_steering(a->steering_fd, 0, 0);    // leave the car standing still
+    send_manual_steering(a->steering_fd, 1, 1, 0, 1500);    // leave the car standing still
     return NULL;
 }
