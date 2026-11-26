@@ -55,8 +55,9 @@ def debounce(state, value):
 
 
 def send(event, quiet=False, **data):
+    msg = " ".join([event] + [str(v) for v in data.values()]).upper()
     try:
-        _sock.sendto(json.dumps({"event": event, **data}).encode(), SOCKET_PATH)
+        _sock.sendto(msg.encode(), SOCKET_PATH)
     except OSError as e:   # receiver not running, buffer full, etc.
         if not quiet:
             print(f"Could not send {event}: {e}")
@@ -74,4 +75,4 @@ def update(lines, distance_left, distance_right, DOT_CORDS):
 
     # Stop line: a line across the road has appeared
     if debounce(_stop, has_stop_line(lines, DOT_CORDS)) and _stop["stable"]:
-        send("stop_line")
+        send("STOP_LINE")
