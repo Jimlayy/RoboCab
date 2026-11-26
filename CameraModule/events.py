@@ -65,8 +65,11 @@ def send(event, quiet=False, **data):
 
 def update(lines, distance_left, distance_right, DOT_CORDS):
     """Call once per frame. Sends a message when an intersection or stop line is found."""
+    left  = -1 if distance_left  is None else distance_left
+    right = -1 if distance_right is None else distance_right
+    
+    send("distance", quiet=True, left=left, right=right)
     # Intersection: we had lines on both sides, and now one or both are gone
-    send("DISTANCE", quiet=True, left=distance_left, right=distance_right)
     previous = _sides["stable"]
     state = (distance_left is not None, distance_right is not None)
     if debounce(_sides, state) and previous == (True, True):
