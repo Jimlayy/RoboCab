@@ -58,6 +58,7 @@ void *calculation_thread(void *ctx)
     //data acquired from sensors
     command_data_t cmd;
     sensor_data_t  sd;
+    camera_data_t  cam;
     //parameters to send to the steering module. Angle is 1000 to 2000 where 1500 is middle.
     bool direction, brake;
     int16_t speed, angle;
