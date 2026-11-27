@@ -109,6 +109,12 @@ void send_packet(odometry_sample_t odo, uint16_t dist, imu_sample_t imu)
 // }
 
 int main(void) {
+	sei();
+
+	parser_init(&uart_parser, parse_data);
+	
+	uart_init();
+	
     odometry_sample_t odo;
 	uint16_t dist;
 	imu_sample_t imu;
@@ -120,9 +126,8 @@ int main(void) {
     init_odometry(); // For odometry: Pin 9 on IDC to PD2 and Pin 10 on IDC to PD3
 	init_ADC(); // PA2
 	init_IMU();
-	parser_init(&uart_parser, parse_data);
-	uart_init();
-    sei();
+	
+	
     while(1) {
 		while (uart_read_available(rx_head, rx_tail)){
 			uint8_t byte = read_uart_byte(&rx_tail, rx_recieve_buffer);	
