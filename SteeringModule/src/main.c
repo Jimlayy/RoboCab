@@ -57,7 +57,6 @@ ISR(USART0_RX_vect){
 		(void)UDR0;
 		return;
 	}
-
 	rx_recieve_buffer[rx_head] = UDR0;
 	rx_head = (rx_head + 1) % UART_MAX_PAYLOAD_LENGTH;
 }

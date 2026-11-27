@@ -17,6 +17,7 @@ uint8_t rx_tail = 0;
 volatile uint8_t rx_head = 0;
 volatile uint8_t rx_recieve_buffer[UART_MAX_PAYLOAD_LENGTH];
 parser_t uart_parser;
+bool allow_sending_sensor_data = 0;
 
 
 // custom output function
@@ -100,12 +101,12 @@ void send_packet(odometry_sample_t odo, uint16_t dist, imu_sample_t imu)
 	}
 }
 
-void init_UART() {
-    UBRR0H = (unsigned char) (((F_CPU/16.0/BAUD_RATE)-1+0.5)/256);
-    UBRR0L = (unsigned char) ((F_CPU/16.0/BAUD_RATE)-1+0.5); 
-    UCSR0B = (1<<TXEN0)|(1<<RXEN0)|(1<<RXCIE0);		// Enable TX, RX and RX Interrupt
-    UCSR0C = (1<<UCSZ01)|(1<<UCSZ00);       // 8-bits,no parity, 1 stop bit
-}
+// void init_UART() {
+//     UBRR0H = (unsigned char) (((F_CPU/16.0/BAUD_RATE)-1+0.5)/256);
+//     UBRR0L = (unsigned char) ((F_CPU/16.0/BAUD_RATE)-1+0.5); 
+//     UCSR0B = (1<<TXEN0)|(1<<RXEN0)|(1<<RXCIE0);		// Enable TX, RX and RX Interrupt
+//     UCSR0C = (1<<UCSZ01)|(1<<UCSZ00);       // 8-bits,no parity, 1 stop bit
+// }
 
 int main(void) {
     odometry_sample_t odo;
@@ -115,39 +116,38 @@ int main(void) {
 	char val_adc[10];
 
     stdout = &mystdout;
-
-    init_UART();
+	
     init_odometry(); // For odometry: Pin 9 on IDC to PD2 and Pin 10 on IDC to PD3
 	init_ADC(); // PA2
 	init_IMU();
 	parser_init(&uart_parser, parse_data);
-
+	uart_init();
     sei();
     while(1) {
 		while (uart_read_available(rx_head, rx_tail)){
 			uint8_t byte = read_uart_byte(&rx_tail, rx_recieve_buffer);	
-			parser_feed(&uart_parser, byte);
+			if (parser_feed(&uart_parser, byte) == PKT_WHO_ARE_YOU) allow_sending_sensor_data = 1;
 		}
 
         dist = sample_ADC();
 		odo = sample_odometry();
 		imu = sample_IMU();
-		
-		if(SENSOR_DEBUG) {
-			itoa(dist, val_adc, 10);
-			printf("Distance: %s\n", val_adc);	
-			printf("Right Time since last pulse: %lu\n", (unsigned long)odo.right_tslp);
-			printf("Left Time since last pulse: %lu\n", (unsigned long)odo.left_tslp);
-			printf("Acceleration %d\n", imu_accel_mg(imu.ax)); // 2 bytes
-			printf("Gyro: %d\n", imu_gyro_mdps(imu.gz)); // 2 bytes
-			printf("IMU ok: %u\n", imu.ok);
-			printf("Right pulses: %lu\n", (unsigned long)odo.right_pulses);
-			printf("Left pulses: %lu\n", (unsigned long)odo.left_pulses);
+		if (allow_sending_sensor_data){
+			if(SENSOR_DEBUG) {
+				itoa(dist, val_adc, 10);
+				printf("Distance: %s\n", val_adc);	
+				printf("Right Time since last pulse: %lu\n", (unsigned long)odo.right_tslp);
+				printf("Left Time since last pulse: %lu\n", (unsigned long)odo.left_tslp);
+				printf("Acceleration %d\n", imu_accel_mg(imu.ax)); // 2 bytes
+				printf("Gyro: %d\n", imu_gyro_mdps(imu.gz)); // 2 bytes
+				printf("IMU ok: %u\n", imu.ok);
+				printf("Right pulses: %lu\n", (unsigned long)odo.right_pulses);
+				printf("Left pulses: %lu\n", (unsigned long)odo.left_pulses);
+			}
+			else {
+				send_packet(odo, dist, imu);
+			}
 		}
-		else {
-			send_packet(odo, dist, imu);
-		}
-	
 	
 		/*	What we need to send:
 		*	HEADER (2bytes)

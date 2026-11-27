@@ -6,6 +6,8 @@
 #include <stdlib.h>
 #include "common_defs.h"
 
+void uart_init();
+
 // check if there is new data in the uart buffer
 uint8_t uart_read_available(uint8_t rx_head, uint8_t rx_tail);
 
