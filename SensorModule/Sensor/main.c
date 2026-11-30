@@ -123,21 +123,26 @@ int main(void) {
 
     stdout = &mystdout;
 	
-    init_odometry(); // For odometry: Pin 9 on IDC to PD2 and Pin 10 on IDC to PD3
-	init_ADC(); // PA2
-	init_IMU();
+    // init_odometry(); // For odometry: Pin 9 on IDC to PD2 and Pin 10 on IDC to PD3
+	// init_ADC(); // PA2
+	// init_IMU();
 	
 	
     while(1) {
 		while (uart_read_available(rx_head, rx_tail)){
 			uint8_t byte = read_uart_byte(&rx_tail, rx_recieve_buffer);	
-			if (parser_feed(&uart_parser, byte) == PKT_WHO_ARE_YOU) allow_sending_sensor_data = 1;
+			if (parser_feed(&uart_parser, byte) == PKT_WHO_ARE_YOU){
+				allow_sending_sensor_data = 1;
+			} 
 		}
-
-        dist = sample_ADC();
-		odo = sample_odometry();
-		imu = sample_IMU();
+        
 		if (allow_sending_sensor_data){
+			// don't sample until we have established port identity with communications moule
+			// (samples take a long time and won't likely finish before port id request has timed out)
+			dist = sample_ADC();
+			odo = sample_odometry();
+			imu = sample_IMU();
+
 			if(SENSOR_DEBUG) {
 				itoa(dist, val_adc, 10);
 				printf("Distance: %s\n", val_adc);	
