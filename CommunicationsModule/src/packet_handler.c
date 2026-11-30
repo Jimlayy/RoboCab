@@ -4,11 +4,11 @@
 #include "packet_handler.h"
 #include "protocol.h"
 #include "port.h"
-#include "uart_definitions.h"
+#include "common_defs.h"
 #include "sensor_data.h"
 
 // Assemble two bytes into a 16-bit number (little-endian: low byte first)
-static uint16_t get_u16(const uint8_t *p) { return (uint16_t)(p[0] | (p[1] << 8)); }
+static uint16_t get_u16(const uint8_t *p) { return (uint16_t)(p[0]) | (p[1]<<8); }
 static int16_t  get_i16(const uint8_t *p) { return (int16_t)get_u16(p); }
 
 // Assemble four bytes into a 32-bit number (little-endian: low byte first)
@@ -19,7 +19,7 @@ static uint32_t get_u32(const uint8_t *p)
 }
 
 // Split a 16-bit number into two bytes (little-endian: low byte first)
-static void put_u16(uint8_t *p, uint16_t v) { p[0] = (v >> 8) & 0xFF; p[1] = v; }
+static void put_u16(uint8_t *p, uint16_t v) { p[0] = (v>>8) & 0xFF; p[1] = (v); }
 
 /* ---------- Receiving ---------- */
 
