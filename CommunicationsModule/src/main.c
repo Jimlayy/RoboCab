@@ -14,7 +14,7 @@
 #include <pthread.h>
 #include <unistd.h>
 #include "port.h"
-#include "uart_definitions.h"
+#include "common_defs.h"
 #include "command.h"
 #include "calculation_thread.h"
 
