@@ -1,14 +1,23 @@
 #include "DistanceSensor.h"
 #include "Odometry.h"
 #include "IMU.h"
-#include "../../Common/Logic/uart_definitions.h"
-#include "../../CommunicationsModule/include/protocol.h"
+#include "protocol.h"
+#include "uart_common.h"
+#include "parser.h"
+#include "uart_send.h"
 
-#define F_CPU 16000000UL
+// #define F_CPU 16000000UL (Moved to makefile, better if F_CPU has to be used across several files)
 #define WHEEL_CIRCUMFERENCE_MM 120      // not measured yet (D-23): prints pulses only
 #define STOP_TIMEOUT_MS 1000          // provisional (D-25)
 #define SENSOR_DEBUG 0					// Readable data in tera term
 #define HIGH_BAUD 115200
+
+// initialize variables for circular buffer for reading uart messages
+uint8_t rx_tail = 0;
+volatile uint8_t rx_head = 0;
+volatile uint8_t rx_recieve_buffer[UART_MAX_PAYLOAD_LENGTH];
+parser_t uart_parser;
+bool allow_sending_sensor_data = 0;
 
 
 // custom output function
@@ -92,14 +101,20 @@ void send_packet(odometry_sample_t odo, uint16_t dist, imu_sample_t imu)
 	}
 }
 
-void init_UART() {
-    UBRR0H = (unsigned char) (((F_CPU/16.0/BAUD_RATE)-1+0.5)/256);
-    UBRR0L = (unsigned char) ((F_CPU/16.0/BAUD_RATE)-1+0.5); 
-    UCSR0B = (1<<TXEN0);                    // Enable TX
-    UCSR0C = (1<<UCSZ01)|(1<<UCSZ00);       // 8-bits,no parity, 1 stop bit
-}
+// void init_UART() {
+//     UBRR0H = (unsigned char) (((F_CPU/16.0/BAUD_RATE)-1+0.5)/256);
+//     UBRR0L = (unsigned char) ((F_CPU/16.0/BAUD_RATE)-1+0.5); 
+//     UCSR0B = (1<<TXEN0)|(1<<RXEN0)|(1<<RXCIE0);		// Enable TX, RX and RX Interrupt
+//     UCSR0C = (1<<UCSZ01)|(1<<UCSZ00);       // 8-bits,no parity, 1 stop bit
+// }
 
 int main(void) {
+	sei();
+
+	parser_init(&uart_parser, parse_data);
+	
+	uart_init();
+	
     odometry_sample_t odo;
 	uint16_t dist;
 	imu_sample_t imu;
@@ -107,34 +122,42 @@ int main(void) {
 	char val_adc[10];
 
     stdout = &mystdout;
-
-    init_UART();
-    init_odometry(); // For odometry: Pin 9 on IDC to PD2 and Pin 10 on IDC to PD3
-	init_ADC(); // PA2
-	init_IMU();
 	
-    sei();
-
+    // init_odometry(); // For odometry: Pin 9 on IDC to PD2 and Pin 10 on IDC to PD3
+	// init_ADC(); // PA2
+	// init_IMU();
+	
+	
     while(1) {
-        dist = sample_ADC();
-		odo = sample_odometry();
-		imu = sample_IMU();
-		
-		if(SENSOR_DEBUG) {
-			itoa(dist, val_adc, 10);
-			printf("Distance: %s\n", val_adc);	
-			printf("Right Time since last pulse: %lu\n", (unsigned long)odo.right_tslp);
-			printf("Left Time since last pulse: %lu\n", (unsigned long)odo.left_tslp);
-			printf("Acceleration %d\n", imu_accel_mg(imu.ax)); // 2 bytes
-			printf("Gyro: %d\n", imu_gyro_mdps(imu.gz)); // 2 bytes
-			printf("IMU ok: %u\n", imu.ok);
-			printf("Right pulses: %lu\n", (unsigned long)odo.right_pulses);
-			printf("Left pulses: %lu\n", (unsigned long)odo.left_pulses);
+		while (uart_read_available(rx_head, rx_tail)){
+			uint8_t byte = read_uart_byte(&rx_tail, rx_recieve_buffer);	
+			if (parser_feed(&uart_parser, byte) == PKT_WHO_ARE_YOU){
+				allow_sending_sensor_data = 1;
+			} 
 		}
-		else {
-			send_packet(odo, dist, imu);
+        
+		if (allow_sending_sensor_data){
+			// don't sample until we have established port identity with communications moule
+			// (samples take a long time and won't likely finish before port id request has timed out)
+			dist = sample_ADC();
+			odo = sample_odometry();
+			imu = sample_IMU();
+
+			if(SENSOR_DEBUG) {
+				itoa(dist, val_adc, 10);
+				printf("Distance: %s\n", val_adc);	
+				printf("Right Time since last pulse: %lu\n", (unsigned long)odo.right_tslp);
+				printf("Left Time since last pulse: %lu\n", (unsigned long)odo.left_tslp);
+				printf("Acceleration %d\n", imu_accel_mg(imu.ax)); // 2 bytes
+				printf("Gyro: %d\n", imu_gyro_mdps(imu.gz)); // 2 bytes
+				printf("IMU ok: %u\n", imu.ok);
+				printf("Right pulses: %lu\n", (unsigned long)odo.right_pulses);
+				printf("Left pulses: %lu\n", (unsigned long)odo.left_pulses);
+			}
+			else {
+				send_packet(odo, dist, imu);
+			}
 		}
-	
 	
 		/*	What we need to send:
 		*	HEADER (2bytes)
@@ -147,6 +170,17 @@ int main(void) {
 		*/
 		
 	}
+}
+
+ISR(USART0_RX_vect){
+	uint8_t status = UCSR0A;
+	if ((status & 0x1C) != 0){	// if error detected
+		(void)UDR0;
+		return;
+	}
+
+	rx_recieve_buffer[rx_head] = UDR0;
+	rx_head = (rx_head + 1) % UART_MAX_PAYLOAD_LENGTH;
 }
 
 //TODO: Implement IMU_ok bool at the end of the payload

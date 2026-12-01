@@ -9,7 +9,7 @@ TARGET := $(BUILD)/communications_module
 
 COMMON := ../Common/logic
 
-SRCS := $(wildcard src/*.c) $(wildcard $(COMMON)/*.c)
+SRCS := $(wildcard src/*.c) $(filter-out ${COMMON}/uart_common.c, $(wildcard $(COMMON)/*.c))
 OBJS := $(patsubst %.c,$(BUILD)/%.o,$(notdir $(SRCS)))
 
 # Where make looks for the .c files named in OBJS

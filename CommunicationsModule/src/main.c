@@ -14,12 +14,12 @@
 #include <pthread.h>
 #include <unistd.h>
 #include "port.h"
-#include "uart_definitions.h"
+#include "common_defs.h"
 #include "command.h"
 #include "calculation_thread.h"
 
-#define SENSOR_DEVICE   "/dev/ttyUSB0"
-#define STEERING_DEVICE "/dev/ttyUSB1"
+#define USB0   "/dev/ttyUSB0"
+#define USB1 "/dev/ttyUSB1"
 
 
 /* Set to 0 to make every loop in the program stop. */
@@ -44,10 +44,69 @@ static void *port_thread(void *arg)
     return NULL;
 }
 
-int main(int argc, char *argv[])
+static int initialize_ports(int* sensor_fd, int* steering_fd){
+
+    *steering_fd = -1;
+    *sensor_fd = -1;
+    int fd0 = open_port(USB0, BAUD_RATE);
+
+    if (fd0 < 0){
+        printf("invalid fd0\n");
+        return 1;
+    }
+
+    int fd1 = open_port(USB1, BAUD_RATE);
+
+    if (fd1 < 0) {
+        printf("invalid fd1\n");
+        close(fd0);
+        return 1;
+    }
+
+    switch (identify_port(fd0, 1000)){
+    case FD_SENSOR_MODULE:
+        *sensor_fd = fd0;
+        break;
+    case FD_STEERING_MODULE:
+        *steering_fd = fd0;
+        break;
+    default:
+        printf("Port0 unable to identify\n");
+        close(fd0);
+        close(fd1);
+        return 1;
+    }
+
+    switch (identify_port(fd1, 1000)){
+    case FD_SENSOR_MODULE:
+        *sensor_fd = fd1;
+        break;
+    case FD_STEERING_MODULE:
+        *steering_fd = fd1;
+        break;
+    default:
+        printf("Port1 unable to identify\n");
+        close(fd0);
+        close(fd1);
+        return 1;
+    }
+
+    if (*sensor_fd < 0 || *steering_fd < 0) {
+        fprintf(stderr, "Could not find both modules (sensor fd %d, steering fd %d)\n",
+        *sensor_fd, *steering_fd);
+        close(fd0);
+        close(fd1);
+    return 1;
+}
+
+    printf("Sensor fd: %d, steering: %d. Press Ctrl+C to stop.\n",
+           *sensor_fd, *steering_fd);
+    return 0;
+
+}
+
+int main(void)
 {
-    const char *sensor_device   = (argc > 1) ? argv[1] : SENSOR_DEVICE;
-    const char *steering_device = (argc > 2) ? argv[2] : STEERING_DEVICE;
 
     struct sigaction sa;
     memset(&sa, 0, sizeof sa);
@@ -55,21 +114,13 @@ int main(int argc, char *argv[])
     sigaction(SIGINT, &sa, NULL);
     sigaction(SIGTERM, &sa, NULL);
 
-    int sensor_fd = open_port(sensor_device, BAUD_RATE);
-    if (sensor_fd < 0)
+    int sensor_fd, steering_fd;
+    if (initialize_ports(&sensor_fd, &steering_fd) != 0)
         return 1;
 
-    int steering_fd = open_port(steering_device, BAUD_RATE);
-    if (steering_fd < 0) {
-        close(sensor_fd);
-        return 1;
-    }
 
     ctx.steering_fd = steering_fd;
 
-
-    printf("Sensor: %s, steering: %s. Press Ctrl+C to stop.\n",
-           sensor_device, steering_device);
 
     pthread_t sensor_tid, steering_tid, calc_tid, command_tid;
     pthread_create(&sensor_tid, NULL, port_thread, &sensor_fd);
