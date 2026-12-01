@@ -35,10 +35,11 @@ struct PID_DATA *get_pid_data(){ return &pid_data; }
 struct PID_PARAMS *get_pid_params(){ return &pid_params; }
 
 void init_motor(){
-	DDRB |= (1 << PB3) | (1 << PB2) | (1 << PB1);	// Set PB3 (OC0A) as output for PWM, PB2 for brake and PB1 for direction
-	TCCR0A |= (1 << COM0A1) | (1 << WGM00);	// clear OC0A on up, set on down
-	TCCR0B |= (1 << CS01) | (1 << CS00);	// prescaler 64  (will generate ~490 Hz signal)    MAX 2KHz
-	OCR0A = 0;
+	DDRB |= (1 << PB3) | (1 << PB2) | (1 << PB1);	// Set PB4 (OC0B) as output for PWM, PB2 for brake and PB1 for direction
+	TCCR0A |= (1 << COM0B1) | (1 << WGM00);	// clear OC0B on up, set on down ()
+	TCCR0B |= (1 << CS01) | (1 << CS00)| (1 << WGM02);	// prescaler 64, Phase correct PWM, TOP = OCR0A
+	OCR0A = TOP; // Top value (will generate 500Hz signal) 
+    OCR0B = 0;
 }
 
 void init_servo(){
@@ -67,12 +68,12 @@ void assign_pid_output(int32_t pid_output, uint8_t sensor_mode){
         }
     break;
     case JUNCTION_DISTANCE:
-        if ((int32_t)OCR0A + pid_output > UINT8_MAX){
-            OCR1A = UINT8_MAX - 1;  // don't assign full power to be able to change direction (not possible with 100% duty cycle)
-        } else if ((int32_t)OCR0A + pid_output < 0){
-            OCR1A = 0;
+        if ((int32_t)OCR0B + pid_output > OCR0A){
+            OCR0B = OCR0A - 1;  // don't assign full power to be able to change direction (not possible with 100% duty cycle)
+        } else if ((int32_t)OCR0B + pid_output < 0){
+            OCR0B = 0;
         } else {
-            OCR1A = (int32_t)OCR0A + pid_output;
+            OCR0B = (int32_t)OCR0B + pid_output;
         }
     break;
     
@@ -109,7 +110,7 @@ void set_motor_servo_params(){
 	if (motor_servo_data.new_data_is_ready){
 		motor_servo_data.new_data_is_ready = 0;
 		PORTB = (PORTB & ~((1 << PB2) | (1 << PB1))) | (motor_servo_data.motor_brake << PB2) | (!motor_servo_data.motor_dir << PB1);	// store direction in PORTB[1] and brake in PORTB[2]
-		OCR0A = motor_servo_data.motor_speed;
+		OCR0B = motor_servo_data.motor_speed;
 		OCR1A = motor_servo_data.servo_pulse_width;
 	}
 }

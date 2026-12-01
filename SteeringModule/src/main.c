@@ -3,7 +3,6 @@
 
 #include "definitions.h"
 #include "pwm.h"
-#include "uart.h"
 #include "uart_common.h"
 #include "parser.h"
 #include "dispatch.h"

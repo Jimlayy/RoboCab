@@ -6,8 +6,6 @@
 #include <stdio.h>
 #include <avr/io.h>
 
-//UART
-// #define MYUBBR ((F_CPU / 8UL + BAUD_RATE / 2) / BAUD_RATE - 1)
 
 void init_custom_stdout();
 int uart_putchar(char c, FILE *stream);
@@ -18,7 +16,12 @@ typedef enum {
     PID_PARAM_MSG_ID,
 } MESSAGE_IDS;
 
-//PWM
+//MOTOR
+#define MOTOR_FREQ 500
+#define MOTOR_PRESCALER 64
+#define TOP (F_CPU / (2 * MOTOR_FREQ * MOTOR_PRESCALER))
+
+//SERVO
 #define SERVO_PW_TIME_MS_MIN 1
 #define SERVO_PW_TIME_MS_MAX 2
 #define SERVO_FREQ 50
