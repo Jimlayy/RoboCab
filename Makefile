@@ -4,6 +4,7 @@
 CC ?= gcc
 AVR_CC := avr-gcc
 MCU := atmega1284
+F_CPU := 8000000UL
 
 CFLAGS := -std=c11 -Wall -Wextra -Werror -g $(addprefix -I,$(wildcard */logic))
 
@@ -19,7 +20,7 @@ avr: $(AVR_OBJS)
 
 build/avr/%.o: %.c $(LOGIC_HDRS)
 	@mkdir -p $(@D)
-	$(AVR_CC) $(CFLAGS) -mmcu=$(MCU) -Os -c $< -o $@
+	$(AVR_CC) $(CFLAGS) -mmcu=$(MCU) -DF_CPU=$(F_CPU) -Os -c $< -o $@
 
 camera-test:
 	cd CameraModule && python3 -m pytest tests -v
