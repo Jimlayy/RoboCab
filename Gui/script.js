@@ -1,4 +1,25 @@
 let ws = null;   // vår WebSocket-anslutning
+nodes = []
+class Node {
+  constructor(prev, id){
+  this.previous = prev
+  this.id = id
+  }
+}
+
+const pickup1 = new Node("C", "B");
+const pickup2 = new Node("A", "D");
+const pickup3 = new Node("F", "E");
+const pickup4 = new Node("I", "F");
+const pickup5 = new Node("G", "H");
+
+nodes.push(pickup1)
+nodes.push(pickup2)
+nodes.push(pickup3)
+nodes.push(pickup4)
+nodes.push(pickup5)
+
+
 
 // Förifyll adressen: samma dator som sidan kom ifrån, annars localhost
 document.getElementById("url").value =
@@ -79,6 +100,14 @@ function updateStartButton() {
 
 startBtn.addEventListener("click", () => {
   send(`START ${start} ${stop}`);
+  for (node in nodes){
+    if (node.id == start){
+        send(`START_PREVIOUS ${node.prev}`);
+    }
+    else if(node.id == stop){
+        send(`GOAL_PREVIOUS ${node.prev}`);
+    }
+  }
 });
 
 // Re-check whenever the connection status changes (script.js switches its class on/off)
