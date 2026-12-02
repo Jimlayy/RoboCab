@@ -1,5 +1,5 @@
 let ws = null;   // vår WebSocket-anslutning
-nodes = []
+const nodes = []
 class Node {
   constructor(prev, id){
   this.previous = prev
@@ -100,12 +100,11 @@ function updateStartButton() {
 
 startBtn.addEventListener("click", () => {
   send(`START ${start} ${stop}`);
-  for (node in nodes){
-    if (node.id == start){
-        send(`START_PREVIOUS ${node.prev}`);
-    }
-    else if(node.id == stop){
-        send(`GOAL_PREVIOUS ${node.prev}`);
+  for (const node of nodes) {
+    if (node.id === start) {
+      send(`START_PREVIOUS ${node.previous}`);
+    } else if (node.id === stop) {
+      send(`GOAL_PREVIOUS ${node.previous}`);
     }
   }
 });

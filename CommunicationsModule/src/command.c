@@ -45,6 +45,8 @@ static void save_command(const char *cmd)
 {
     printf("Saving command\n");
     char start[32], goal[32];
+    char start_prev[32], goal_prev[32];
+
     float left, right;
 
     printf("[cmd] received: '%s'\n", cmd);
@@ -71,6 +73,12 @@ else if (strcmp(cmd, "STOP_LINE")          == 0) camera.action = STOP;
         strcpy(latest.start, start);
         strcpy(latest.goal, goal);
         latest.new_mission = 1;
+    }
+    else if (sscanf(cmd, "START_PREVIOUS %f", &start_prev) == 1) {
+        strcpy(latest.prev_start, start_prev);
+    }
+    else if (sscanf(cmd, "GOAL_PREVIOUS %f", &goal_prev) == 1) {
+        strcpy(latest.prev_goal, goal_prev);
     }
     printf("'%s'\n", cmd);
     pthread_mutex_unlock(&lock);

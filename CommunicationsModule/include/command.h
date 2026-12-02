@@ -26,6 +26,8 @@ typedef struct {
     int auto_mode;          // 1 = autonomous, 0 = manual
     char start[32];         // pickup
     char goal[32];          // drop-off
+    char prev_start[32];     // Node that make sure the robot makes pickups on the right side of the road
+    char prev_goal[32];      // Node that make sure the robot makes drop-offs on the right side of the road
     int new_mission;        // 1 the first time it is read after a START
 } command_data_t;
 
