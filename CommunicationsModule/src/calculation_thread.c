@@ -23,6 +23,7 @@
 #include "calculation_thread.h"
 #include <signal.h>
 #include <stdbool.h>
+#include <stdio.h>
 //#include "graph.h"
 
 #define PERIOD_MS     50     // 20 decisions per second
@@ -57,6 +58,7 @@ void *calculation_thread(void *ctx)
     //data acquired from sensors
     command_data_t cmd;
     sensor_data_t  sd;
+    camera_data_t  cam;
     //parameters to send to the steering module. Angle is 1000 to 2000 where 1500 is middle.
     bool direction, brake;
     int16_t speed, angle;
@@ -68,6 +70,14 @@ void *calculation_thread(void *ctx)
     while (*a->running) {
         command_data_get(&cmd);
         get_sensor_data(&sd);
+        camera_data_get(&cam);
+
+
+            static int period = 0;
+    if (++period % 10 == 0)
+        printf("[camera] left=%.1f right=%.1f\n", cam.distance_left, cam.distance_right);
+    if (cam.action != ROAD_NONE)
+        printf("[camera] event %d\n", cam.action);
 
         if (!cmd.auto_mode) {
             manual_directive(cmd.drive, &direction, &brake, &speed, &angle);
