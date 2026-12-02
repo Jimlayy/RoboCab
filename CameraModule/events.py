@@ -15,7 +15,7 @@ from collections import deque
 
 EVENT_FRAMES = 3                        # a state must hold this many frames before it counts
 STOP_MAX_ANGLE = 20                     # degrees from horizontal for a line to count as a stop line
-SOCKET_PATH = "/tmp/vision_events.sock" # the receiving process binds to this path
+SOCKET_PATH = "/tmp/robocab_cmd.sock" # the receiving process binds to this path
 
 
 def is_horizontal(line, max_angle=STOP_MAX_ANGLE):
@@ -55,8 +55,9 @@ def debounce(state, value):
 
 
 def send(event, quiet=False, **data):
+    msg = " ".join([event] + [str(v) for v in data.values()]).upper()
     try:
-        _sock.sendto(json.dumps({"event": event, **data}).encode(), SOCKET_PATH)
+        _sock.sendto(msg.encode(), SOCKET_PATH)
     except OSError as e:   # receiver not running, buffer full, etc.
         if not quiet:
             print(f"Could not send {event}: {e}")
@@ -64,8 +65,11 @@ def send(event, quiet=False, **data):
 
 def update(lines, distance_left, distance_right, DOT_CORDS):
     """Call once per frame. Sends a message when an intersection or stop line is found."""
+    left  = -1 if distance_left  is None else distance_left
+    right = -1 if distance_right is None else distance_right
+    
+    send("distance", quiet=True, left=left, right=right)
     # Intersection: we had lines on both sides, and now one or both are gone
-    send("distance", quiet=True, left=distance_left, right=distance_right)
     previous = _sides["stable"]
     state = (distance_left is not None, distance_right is not None)
     if debounce(_sides, state) and previous == (True, True):
@@ -74,4 +78,4 @@ def update(lines, distance_left, distance_right, DOT_CORDS):
 
     # Stop line: a line across the road has appeared
     if debounce(_stop, has_stop_line(lines, DOT_CORDS)) and _stop["stable"]:
-        send("stop_line")
+        send("STOP_LINE")
