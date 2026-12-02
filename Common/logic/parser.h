@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
-#include "uart_definitions.h"
+#include "common_defs.h"
 
 #define SUCCESSFUL_BYTE -2
 

@@ -1,3 +1,6 @@
+#ifndef PWM_H
+#define PWM_H
+
 #include <avr/io.h>
 #include <avr/interrupt.h>
 #include <avr/pgmspace.h>
@@ -12,13 +15,15 @@ typedef enum {
     SERVO_PULSE_WIDTH_LB_IDX
 } MOTOR_SERVO_PAYLOAD_IDX;
 
-typedef struct {
+typedef struct MOTOR_SERVO_DATA {
     bool motor_dir;
     bool motor_brake;
     uint8_t motor_speed;
     uint16_t servo_pulse_width;
     bool new_data_is_ready;
 } MOTOR_SERVO_DATA;
+
+struct MOTOR_SERVO_DATA *get_motor_servo_data();
 
 typedef enum {
     DT_IDX = 1,
@@ -39,7 +44,7 @@ typedef enum {
     JUNCTION_DISTANCE
 } SENSOR_MODES;
 
-typedef struct {
+typedef struct PID_DATA {
     uint8_t dt; // time since last pd-calculation in milliseconds
     uint8_t sensor_mode;
     int16_t sensor_in;
@@ -48,10 +53,14 @@ typedef struct {
     bool new_data_is_ready;
 } PID_DATA;
 
-typedef struct {
+struct PID_DATA *get_pid_data();
+
+typedef struct PID_PARAMS {
     uint8_t k_p;
     uint8_t k_d;
 } PID_PARAMS;
+
+struct PID_PARAMS *get_pid_params();
 
 // LUT for (65536 / dt_ms) stored in Flash memory.
 // Array index = dt in milliseconds (bounded from 0 to 100 ms).
@@ -72,5 +81,4 @@ void run_new_pid();
 // set the registers that controlls the motor and servo, this function is used when manually sending data that will be assigned to the motor and servo.
 void set_motor_servo_params();
 
-// assigns variables in some UART_DATA struct depending on which message_id is given.
-void dispatch_data(const uint8_t *payload, uint8_t payload_length);
+#endif

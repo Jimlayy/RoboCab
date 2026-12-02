@@ -1,13 +1,13 @@
-#pragma once
+#ifndef DEFINITIONS_H
+#define DEFINITIONS_H
 
-#include "uart_definitions.h"
+#include "common_defs.h"
 #include <stdbool.h>
 #include <stdio.h>
 #include <avr/io.h>
 
 //UART
-#define MYUBBR ((F_CPU / 8UL + BAUD_RATE / 2) / BAUD_RATE - 1)
-#define MESSAGE_ID_IDX 0
+// #define MYUBBR ((F_CPU / 8UL + BAUD_RATE / 2) / BAUD_RATE - 1)
 
 void init_custom_stdout();
 int uart_putchar(char c, FILE *stream);
@@ -42,19 +42,10 @@ typedef enum {
 #define SHIFT_SCALER_Q_PID 21
 #define RECIPROCAL_R_PID ((1UL << SHIFT_SCALER_Q_ANGLE) / DT_MAX_VAL)
 
-//LCD
-// ---------- THESE ARE FOR SIMULATION ON ATMEGA328 ---------- //
-#define LCD_PORTC_OUT 0x78
-#define LCD_PORTB_OUT 0x3C
-#define ENABLE_HIGH_328     PORTC |= (1 << PC2); _delay_us(1)
-#define ENABLE_LOW_328     PORTC &= ~(1 << PC2); _delay_us(1)
-// ----------------------------------------------------------- //
-
 #define ENABLE_HIGH     PORTD |= (1 << PD3); _delay_us(1)
 #define ENABLE_LOW      PORTD &= ~(1 << PD3); _delay_us(1)
 
 #define INSTRUCTION 0
 #define DATA 1
 
-// Other
-#define ARRAY_SIZE(arr) (sizeof(arr) / sizeof(arr[0]))
+#endif
