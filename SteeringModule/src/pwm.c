@@ -35,7 +35,7 @@ struct PID_DATA *get_pid_data(){ return &pid_data; }
 struct PID_PARAMS *get_pid_params(){ return &pid_params; }
 
 void init_motor(){
-	DDRB |= (1 << PB3) | (1 << PB2) | (1 << PB1);	// Set PB4 (OC0B) as output for PWM, PB2 for brake and PB1 for direction
+	DDRB |= (1 << PB4) | (1 << PB2) | (1 << PB1);	// Set PB4 (OC0B) as output for PWM, PB2 for brake and PB1 for direction
 	TCCR0A |= (1 << COM0B1) | (1 << WGM00);	// clear OC0B on up, set on down ()
 	TCCR0B |= (1 << CS01) | (1 << CS00)| (1 << WGM02);	// prescaler 64, Phase correct PWM, TOP = OCR0A
 	OCR0A = TOP; // Top value (will generate 500Hz signal) 
