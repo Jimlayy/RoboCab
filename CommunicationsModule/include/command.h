@@ -1,6 +1,8 @@
 #ifndef COMMAND_H
 #define COMMAND_H
 
+#include <time.h>
+
 /* Manual driving commands. DRIVE_STOP is 0, so a zeroed struct means "stand still". */
 typedef enum {
     DRIVE_STOP = 0,
@@ -35,6 +37,7 @@ typedef struct {
     float distance_left;
     float distance_right;
     road_events_t action;
+    struct timespec timestamp;  // CLOCK_MONOTONIC time the last DISTANCE (= frame) arrived
 } camera_data_t;
 
 

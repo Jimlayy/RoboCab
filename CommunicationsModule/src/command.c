@@ -15,6 +15,7 @@
 #include <unistd.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <time.h>
 #include "command.h"
 
 #define CMD_SOCK_PATH "/tmp/robocab_cmd.sock"   // must match C_SOCK_PATH in pi_server.py
@@ -61,7 +62,8 @@ static void save_command(const char *cmd)
     else if (strcmp(cmd, "AUTO OFF") == 0) latest.auto_mode = 0;
     else if (sscanf(cmd, "DISTANCE %f %f", &left, &right) == 2) {
     camera.distance_left  = left;
-    camera.distance_right = right;}
+    camera.distance_right = right;
+    clock_gettime(CLOCK_MONOTONIC, &camera.timestamp);}
 
 else if (strcmp(cmd, "INTERSECTION LEFT")  == 0) camera.action = INTERSECTION_LEFT;
 else if (strcmp(cmd, "INTERSECTION RIGHT") == 0) camera.action = INTERSECTION_RIGHT;

@@ -25,11 +25,8 @@
 #include "graph.h"
 #include <signal.h>
 #include <stdbool.h>
-<<<<<<< HEAD
-=======
 #include <stdio.h>
 //#include "graph.h"
->>>>>>> a75fdfe7558ea18acf1c4067abe4a0123ca4f337
 
 #define PERIOD_MS     50     // 20 decisions per second
 #define MANUAL_SPEED  100    // speed when driving by hand (your units)
@@ -57,9 +54,8 @@ typedef enum {
 /* How to leave a node. U-turns are not allowed, so there is none. */
 typedef enum { TURN_STRAIGHT, TURN_RIGHT, TURN_LEFT } turn_t;
 
-/* TODO: the camera values do not reach this program yet. events.py sends JSON to
- * /tmp/vision_events.sock, but only receiver.py listens. Make a vision thread
- * (like command.c) that fills this struct, and move it to vision_data.h. */
+/* Camera values in the form auto mode uses. Filled from camera_data_t
+ * (see command.c) by vision_from_camera() once per period. */
 typedef struct {
     bool    has_left, has_right;    // is a line seen on that side?
     int16_t left_px, right_px;      // px from DOT_CORDS to the line
@@ -97,6 +93,24 @@ static void manual_directive(drive_cmd_t d, bool* motor_dir, bool* motor_brake, 
     case DRIVE_RIGHT:   *speed =  MANUAL_SPEED; *angle = 1500 + MANUAL_ANGLE; *motor_dir = 1; *motor_brake = 0; break;
     default:            *speed = 0;             *angle = 1500;     *motor_dir = 1;     *motor_brake = 1;     break;  // STOP
     }
+}
+
+/* Convert the latest camera data into vision data.
+ * events.py sends -1 for a side where no line is seen. The events in cam are
+ * already cleared by camera_data_get, so they are only seen for one period. */
+static void vision_from_camera(const camera_data_t *cam, vision_data_t *v)
+{
+    v->has_left  = cam->distance_left  >= 0;
+    v->has_right = cam->distance_right >= 0;
+    v->left_px   = v->has_left  ? (int16_t)cam->distance_left  : 0;
+    v->right_px  = v->has_right ? (int16_t)cam->distance_right : 0;
+
+    v->stop_line    = cam->action == STOP;
+    v->intersection = cam->action == INTERSECTION_BOTH ||
+                      cam->action == INTERSECTION_LEFT ||
+                      cam->action == INTERSECTION_RIGHT;
+
+    v->timestamp = cam->timestamp;
 }
 
 /* ---------- Auto mode helpers ---------- */
@@ -304,7 +318,8 @@ void *calculation_thread(void *ctx)
     //data acquired from sensors
     command_data_t cmd;
     sensor_data_t  sd;
-    vision_data_t  vd = {0};    // TODO: vision_data_get(&vd) each period
+    camera_data_t  cam;
+    vision_data_t  vd = {0};
     //parameters to send to the steering module. Angle is 1000 to 2000 where 1500 is middle.
     bool direction, brake;
     int16_t speed, angle;
@@ -323,13 +338,13 @@ void *calculation_thread(void *ctx)
         command_data_get(&cmd);
         get_sensor_data(&sd);
         camera_data_get(&cam);
+        vision_from_camera(&cam, &vd);
 
-
-            static int period = 0;
-    if (++period % 10 == 0)
-        printf("[camera] left=%.1f right=%.1f\n", cam.distance_left, cam.distance_right);
-    if (cam.action != ROAD_NONE)
-        printf("[camera] event %d\n", cam.action);
+        static int period = 0;
+        if (++period % 10 == 0)
+            printf("[camera] left=%.1f right=%.1f\n", cam.distance_left, cam.distance_right);
+        if (cam.action != ROAD_NONE)
+            printf("[camera] event %d\n", cam.action);
 
         if (!cmd.auto_mode) {
             manual_directive(cmd.drive, &direction, &brake, &speed, &angle);
