@@ -25,6 +25,11 @@
 #include "graph.h"
 #include <signal.h>
 #include <stdbool.h>
+<<<<<<< HEAD
+=======
+#include <stdio.h>
+//#include "graph.h"
+>>>>>>> a75fdfe7558ea18acf1c4067abe4a0123ca4f337
 
 #define PERIOD_MS     50     // 20 decisions per second
 #define MANUAL_SPEED  100    // speed when driving by hand (your units)
@@ -317,6 +322,14 @@ void *calculation_thread(void *ctx)
     while (*a->running) {
         command_data_get(&cmd);
         get_sensor_data(&sd);
+        camera_data_get(&cam);
+
+
+            static int period = 0;
+    if (++period % 10 == 0)
+        printf("[camera] left=%.1f right=%.1f\n", cam.distance_left, cam.distance_right);
+    if (cam.action != ROAD_NONE)
+        printf("[camera] event %d\n", cam.action);
 
         if (!cmd.auto_mode) {
             manual_directive(cmd.drive, &direction, &brake, &speed, &angle);

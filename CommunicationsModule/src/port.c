@@ -11,6 +11,7 @@
 #include "packet_handler.h"
 #include <time.h>
 #include "sensor_data.h"
+#include <sys/stat.h>
 
 #define DEBUG_SENSOR 1   // set to 0 to turn the print off
 
@@ -51,8 +52,10 @@ static speed_t to_speed(int baud)
     }
 }
 
+//opens ports and establishes recipient module identity
 int open_port(const char *dev, int baud)
 {
+   	
     speed_t speed = to_speed(baud);
     if (!speed) {
         fprintf(stderr, "Unsupported baud rate %d\n", baud);
@@ -65,7 +68,9 @@ int open_port(const char *dev, int baud)
         fprintf(stderr, "open %s: %s\n", dev, strerror(errno));
         return -1;
     }
-
+    struct stat st;
+    fstat(fd, &st);
+    fprintf(stderr, "open port: dev=%s fd=%d rdev=%lu\n", dev, fd, (unsigned long)st.st_rdev);
     struct termios tty;
     if (tcgetattr(fd, &tty) != 0) { perror("tcgetattr"); close(fd); return -1; }
     cfmakeraw(&tty);               // raw bytes, 8N1
@@ -141,4 +146,37 @@ int write_all(int fd, const uint8_t *buf, size_t n)
     }
     pthread_mutex_unlock(&write_lock);
     return result;
+}
+
+int identify_port(int fd, int timeout_ms)
+{
+    uint8_t request[] = { UART_HEADER_BYTE, 1, PKT_WHO_ARE_YOU, PKT_WHO_ARE_YOU };
+    if (write_all(fd, request, sizeof request) != 0){
+        printf("write failed");
+        return -1;
+    }
+
+    uint8_t buf[256];
+    size_t len = 0;
+    struct pollfd pfd = { .fd = fd, .events = POLLIN };
+
+    while (len < sizeof buf && poll(&pfd, 1, timeout_ms) > 0) {
+        ssize_t n = read(fd, buf + len, sizeof buf - len);
+	for (ssize_t i=0; i < n; i++) {
+		printf("read char from fd%d: %u\n", fd, buf[i]);
+	}
+        if (n <= 0)
+
+            break;
+        len += n;
+
+        // Look for the reply anywhere in what we have received so far
+        for (size_t i = 0; i + 4 < len; i++) {
+		printf("searching for reply");
+            if (buf[i] == UART_HEADER_BYTE && buf[i + 1] == 2 && buf[i + 2] == COM_MODULE_PORT_ID
+                && buf[i + 4] == (COM_MODULE_PORT_ID ^ buf[i + 3]))
+                return buf[i + 3];
+        }
+    }
+    return -1;
 }

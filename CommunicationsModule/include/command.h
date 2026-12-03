@@ -10,21 +10,42 @@ typedef enum {
     DRIVE_RIGHT
 } drive_cmd_t;
 
-/* Latest commands from the GUI. Each command type has its own field,
+typedef enum {
+    ROAD_NONE = 0,
+    INTERSECTION_BOTH,
+    INTERSECTION_RIGHT,
+    INTERSECTION_LEFT,
+    STOP
+} road_events_t;
+
+
+/* Latest commands from the GUI and camera module. Each command type has its own field,
  * so a new command never overwrites a different one. */
 typedef struct {
     drive_cmd_t drive;      // latest manual driving command
     int auto_mode;          // 1 = autonomous, 0 = manual
     char start[32];         // pickup
     char goal[32];          // drop-off
+    char prev_start[32];     // Node that make sure the robot makes pickups on the right side of the road
+    char prev_goal[32];      // Node that make sure the robot makes drop-offs on the right side of the road
     int new_mission;        // 1 the first time it is read after a START
 } command_data_t;
+
+typedef struct {
+    float distance_left;
+    float distance_right;
+    road_events_t action;
+} camera_data_t;
+
 
 /* Thread that receives commands from pi_server.py on a Unix domain socket.
  * arg = pointer to the running flag (volatile sig_atomic_t). */
 void *command_thread(void *arg);
 
+
 /* Copies the latest commands into out and clears new_mission. */
 void command_data_get(command_data_t *out);
+
+void camera_data_get(camera_data_t *out);
 
 #endif

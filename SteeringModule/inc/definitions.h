@@ -1,13 +1,11 @@
-#pragma once
+#ifndef DEFINITIONS_H
+#define DEFINITIONS_H
 
-#include "uart_definitions.h"
+#include "common_defs.h"
 #include <stdbool.h>
 #include <stdio.h>
 #include <avr/io.h>
 
-//UART
-#define MYUBBR ((F_CPU / 8UL + BAUD_RATE / 2) / BAUD_RATE - 1)
-#define MESSAGE_ID_IDX 0
 
 void init_custom_stdout();
 int uart_putchar(char c, FILE *stream);
@@ -18,7 +16,12 @@ typedef enum {
     PID_PARAM_MSG_ID,
 } MESSAGE_IDS;
 
-//PWM
+//MOTOR
+#define MOTOR_FREQ 500
+#define MOTOR_PRESCALER 64
+#define TOP (F_CPU / (2 * MOTOR_FREQ * MOTOR_PRESCALER))
+
+//SERVO
 #define SERVO_PW_TIME_MS_MIN 1
 #define SERVO_PW_TIME_MS_MAX 2
 #define SERVO_FREQ 50
@@ -42,19 +45,10 @@ typedef enum {
 #define SHIFT_SCALER_Q_PID 21
 #define RECIPROCAL_R_PID ((1UL << SHIFT_SCALER_Q_ANGLE) / DT_MAX_VAL)
 
-//LCD
-// ---------- THESE ARE FOR SIMULATION ON ATMEGA328 ---------- //
-#define LCD_PORTC_OUT 0x78
-#define LCD_PORTB_OUT 0x3C
-#define ENABLE_HIGH_328     PORTC |= (1 << PC2); _delay_us(1)
-#define ENABLE_LOW_328     PORTC &= ~(1 << PC2); _delay_us(1)
-// ----------------------------------------------------------- //
-
 #define ENABLE_HIGH     PORTD |= (1 << PD3); _delay_us(1)
 #define ENABLE_LOW      PORTD &= ~(1 << PD3); _delay_us(1)
 
 #define INSTRUCTION 0
 #define DATA 1
 
-// Other
-#define ARRAY_SIZE(arr) (sizeof(arr) / sizeof(arr[0]))
+#endif

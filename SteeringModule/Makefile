@@ -6,11 +6,11 @@ OBJCOPY=avr-objcopy
 TARGET=main
 
 # Directories
-SRC_DIR1 = src-1284
+SRC_DIR1 = src
 SRC_DIR2 = ../Common/logic
 INC_DIR1 = inc
 INC_DIR2 = ../Common/logic
-BUILD_DIR = build-1284
+BUILD_DIR = build
 
 # Added -I${INC_DIR2} so the compiler finds the headers in the Common logic folder
 CFLAGS=-std=c99 -Wall -g -Os -mmcu=${MCU} -DF_CPU=${F_CPU} -I${INC_DIR1} -I${INC_DIR2}

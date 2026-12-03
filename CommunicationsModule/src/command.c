@@ -1,5 +1,5 @@
 /*
- * command.c - Receives commands from pi_server.py over a Unix domain socket.
+ * command.c - Receives cameradata and commands from pi_server.py over a Unix domain socket.
  *
  * Each datagram is exactly one command as text, e.g. "FORWARD",
  * "AUTO ON" or "START A3 B7". The command is parsed straight into a
@@ -22,20 +22,32 @@
 /* Shared between the command thread (writer) and the calculation thread (reader). */
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static command_data_t latest;                    // zeroed: DRIVE_STOP, manual mode
+static camera_data_t camera;
 
 void command_data_get(command_data_t *out)
 {
     pthread_mutex_lock(&lock);
     *out = latest;
-    latest.new_mission = 0;                      // a START is only reported once
+    latest.new_mission = 0;       
     pthread_mutex_unlock(&lock);
 }
 
+void camera_data_get(camera_data_t *out)
+{
+    pthread_mutex_lock(&lock);
+    *out = camera;
+    camera.action = ROAD_NONE;   // each event is only reported once
+    pthread_mutex_unlock(&lock);
+}
+static camera_data_t camera = { .distance_left = -1, .distance_right = -1 };
 /* Parses one command and updates the shared struct */
 static void save_command(const char *cmd)
 {
     printf("Saving command\n");
     char start[32], goal[32];
+    char start_prev[32], goal_prev[32];
+
+    float left, right;
 
     printf("[cmd] received: '%s'\n", cmd);
 
@@ -47,10 +59,26 @@ static void save_command(const char *cmd)
     else if (strcmp(cmd, "STOP")     == 0) latest.drive = DRIVE_STOP;
     else if (strcmp(cmd, "AUTO ON")  == 0) latest.auto_mode = 1;
     else if (strcmp(cmd, "AUTO OFF") == 0) latest.auto_mode = 0;
-    else if (sscanf(cmd, "START %31s %31s", start, goal) == 2) {
+    else if (sscanf(cmd, "DISTANCE %f %f", &left, &right) == 2) {
+    camera.distance_left  = left;
+    camera.distance_right = right;}
+
+else if (strcmp(cmd, "INTERSECTION LEFT")  == 0) camera.action = INTERSECTION_LEFT;
+else if (strcmp(cmd, "INTERSECTION RIGHT") == 0) camera.action = INTERSECTION_RIGHT;
+else if (strcmp(cmd, "INTERSECTION BOTH")  == 0) camera.action = INTERSECTION_BOTH;
+else if (strcmp(cmd, "STOP_LINE")          == 0) camera.action = STOP;
+
+
+        else if (sscanf(cmd, "START %31s %31s", start, goal) == 2) {
         strcpy(latest.start, start);
         strcpy(latest.goal, goal);
         latest.new_mission = 1;
+    }
+    else if (sscanf(cmd, "START_PREVIOUS %f", &start_prev) == 1) {
+        strcpy(latest.prev_start, start_prev);
+    }
+    else if (sscanf(cmd, "GOAL_PREVIOUS %f", &goal_prev) == 1) {
+        strcpy(latest.prev_goal, goal_prev);
     }
     printf("'%s'\n", cmd);
     pthread_mutex_unlock(&lock);

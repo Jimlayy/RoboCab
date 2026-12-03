@@ -9,9 +9,9 @@
 #ifndef IMU_HW_H
 #define IMU_HW_H
 
-#ifndef F_CPU
-#define F_CPU 16000000UL
-#endif
+// #ifndef F_CPU
+// #define F_CPU 16000000UL
+// #endif
 
 #include <avr/io.h>
 #include <stdint.h>
