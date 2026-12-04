@@ -30,13 +30,13 @@
 
 #define PERIOD_MS     50     // 20 decisions per second
 #define MANUAL_SPEED  100    // speed when driving by hand (your units)
-#define MANUAL_ANGLE  30     // steering angle for LEFT/RIGHT
+#define MANUAL_ANGLE  250     // steering angle for LEFT/RIGHT
 
 /* ---------- Auto mode tuning (all TODO: measure on the real car) ---------- */
 #define AUTO_SPEED          80    // motor speed 0..255 when following the lane
 #define AUTO_TURN_SPEED     60    // motor speed while turning in an intersection
 #define AUTO_TURN_ANGLE     300   // servo offset from 1500 while turning (open loop)
-#define OBSTACLE_DIST       200   // same unit as sd.distance (requirement 23)
+#define OBSTACLE_DIST       400   // same unit as sd.distance (requirement 23)
 #define LANE_TARGET_PX      150   // wanted px from DOT to the line when only one line is seen
 #define CM_PER_PULSE        1.0f  // odometry: cm driven per Hall pulse
 #define NODE_MARGIN_CM      20.0f // start looking for the node this far before the edge ends
@@ -282,7 +282,7 @@ static void auto_step(auto_ctx_t *ac, const graph_t *g, const sensor_data_t *sd,
 
     v->stop_line = v->intersection = false;   // events are only used once
 
-    if (sd->distance < OBSTACLE_DIST) {       // obstacle ahead (requirement 23) overrides everything
+    if (sd->distance > OBSTACLE_DIST) {       // obstacle ahead (requirement 23) overrides everything
         out->use_pd = false;
         out->brake  = true;
         out->speed  = 0;
