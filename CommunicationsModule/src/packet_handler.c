@@ -104,19 +104,26 @@ int send_manual_steering(int fd, bool motor_dir, bool motor_brake, uint8_t speed
 }
 
 // send autonomos mode steering parameters.
-int send_autonomous_steering(int fd, uint8_t delta_t, uint8_t sensor_mode, uint16_t error)
+// [2, dt, measured_H, measured_L, wanted_H, wanted_L, mode], same order as the steering module's PID_DATA_PAYLOAD_IDX
+int send_pid_data(int fd, uint8_t dt_ms, uint8_t mode, int16_t measured, int16_t wanted)
 {
-    uint8_t data[PKT_AUT_STEERING_LEN];
-    data[0] = PKT_AUT_STEERING;
-    data[1] = delta_t;
-    data[2] = sensor_mode;
-    put_u16(&data[3], error);
-    return send_packet(fd, data, sizeof data);
+    uint8_t d[PKT_PID_DATA_LEN];
+    d[0] = PKT_PID_DATA;
+    d[1] = dt_ms;
+    put_u16(&d[2], (uint16_t)measured);
+    put_u16(&d[4], (uint16_t)wanted);
+    d[6] = mode;
+    return send_packet(fd, d, sizeof d);
 }
 
-int send_PID_params_steering(int fd)
+int send_pid_params(int fd, uint8_t kp, uint8_t kd)
 {
-    //TODO
+    uint8_t d[PKT_PID_PARAMS_LEN] = { PKT_PID_PARAMS, kp, kd };
+    return send_packet(fd, d, sizeof d);
+}
 
-    return 0;
+int send_motor(int fd, bool dir, bool brake, uint8_t speed)
+{
+    uint8_t d[PKT_MOTOR_LEN] = { PKT_MOTOR, dir, brake, speed };
+    return send_packet(fd, d, sizeof d);
 }

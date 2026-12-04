@@ -58,8 +58,8 @@ static void save_command(const char *cmd)
     else if (strcmp(cmd, "LEFT")     == 0) latest.drive = DRIVE_LEFT;
     else if (strcmp(cmd, "RIGHT")    == 0) latest.drive = DRIVE_RIGHT;
     else if (strcmp(cmd, "STOP")     == 0) latest.drive = DRIVE_STOP;
-    else if (strcmp(cmd, "AUTO ON")  == 0) latest.auto_mode = 1;
-    else if (strcmp(cmd, "AUTO OFF") == 0) latest.auto_mode = 0;
+    else if (strcmp(cmd, "AUTO ON")  == 0) { latest.auto_mode = 1; latest.drive = DRIVE_STOP; }
+    else if (strcmp(cmd, "AUTO OFF") == 0) { latest.auto_mode = 0; latest.drive = DRIVE_STOP; }
     else if (sscanf(cmd, "DISTANCE %f %f", &left, &right) == 2) {
     camera.distance_left  = left;
     camera.distance_right = right;

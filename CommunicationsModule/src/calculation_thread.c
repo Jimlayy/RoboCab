@@ -36,11 +36,14 @@
 #define AUTO_SPEED          80    // motor speed 0..255 when following the lane
 #define AUTO_TURN_SPEED     60    // motor speed while turning in an intersection
 #define AUTO_TURN_ANGLE     300   // servo offset from 1500 while turning (open loop)
-#define OBSTACLE_DIST       400   // same unit as sd.distance (requirement 23)
+#define OBSTACLE_DIST       400   // STEP 1: TODO measure - raw ADC value at the wanted stop distance (higher = closer)
 #define LANE_TARGET_PX      150   // wanted px from DOT to the line when only one line is seen
-#define CM_PER_PULSE        1.0f  // odometry: cm driven per Hall pulse
+#define CM_PER_PULSE        1.0f  // STEP 1: TODO measure - push the car 100 cm, CM_PER_PULSE = 100 / average pulses
 #define NODE_MARGIN_CM      20.0f // start looking for the node this far before the edge ends
 #define TURN_MIN_CM         30.0f // drive at least this far in a turn before looking for lines
+#define DEFAULT_KP 1      // start low, tune on the car
+#define DEFAULT_KD 0
+#define MOTOR_RESEND_PERIODS 10   // STEP 1: resend the motor command every 0.5 s in case a packet was lost
 
 /* Auto mode is a state machine. One call to auto_step() = one period. */
 typedef enum {
@@ -160,6 +163,7 @@ static uint32_t odo_pulses(const sensor_data_t *sd)
 
 /* Lateral error from the camera. 0 = where we want to be, > 0 = too far right
  * (choose the sign so it matches how the PD loop turns the servo).
+ * STEP 1: TODO check the sign on the car (audit #21) before changing anything here.
  * Returns false if no line is seen. */
 static bool lane_error(const vision_data_t *v, int16_t *error)
 {
@@ -317,6 +321,11 @@ void *calculation_thread(void *ctx)
     if (construct_graph(&graph) != 0)
         return NULL;
 
+    // STEP 1: what the motor was last told, so the PD branch knows when to
+    // send a motor command (-1 = unknown, forces a send). Audit #7.
+    int last_brake = -1, last_speed = -1;
+    int prev_auto  = 0;          // STEP 1: auto_mode last period, to detect entering auto (#6)
+
     // get the current time and set the clock to it
     struct timespec next;
     clock_gettime(CLOCK_MONOTONIC, &next);
@@ -336,21 +345,40 @@ void *calculation_thread(void *ctx)
         if (!cmd.auto_mode) {
             manual_directive(cmd.drive, &direction, &brake, &speed, &angle);
             send_manual_steering(a->steering_fd, direction, brake, speed, angle);
+            last_brake = brake;                          // STEP 1: the manual packet also sets the motor
+            last_speed = speed;
         } else {
+            // STEP 1 (#6): K_p/K_d start at 0 in the steering module. Send them every
+            // time auto mode is entered, so a steering module reset between runs gets them too.
+            if (!prev_auto)
+                send_pid_params(a->steering_fd, DEFAULT_KP, DEFAULT_KD);
+
             if (cmd.new_mission)
                 start_mission(&ac, &graph, &cmd, &sd);
 
             auto_step(&ac, &graph, &sd, &vd, &out);
 
             if (out.use_pd) {
-                // TODO: delta T = time between the last two camera frames (ms, max 100).
-                // TODO: the packet format here and in the steering module differ, see below.
-                send_autonomous_steering(a->steering_fd, PERIOD_MS, 0 /* LINE_DISTANCE */,
-                                         (uint16_t)out.lane_error);
+                // STEP 1 (#7): PD packets only steer, so release the brake and set the speed
+                // with a separate motor-only packet whenever they change (also restarts the
+                // car after an obstacle, req 24). Resent now and then in case one was lost.
+                if (out.brake != last_brake || out.speed != last_speed ||
+                    period % MOTOR_RESEND_PERIODS == 0) {
+                    send_motor(a->steering_fd, 1, out.brake, out.speed);
+                    last_brake = out.brake;
+                    last_speed = out.speed;
+                }
+                // STEP 1 (#5): packet format now matches the steering module (ID 2, 7 bytes).
+                // measured = lane error, wanted = 0.
+                // TODO (step 2, #22): delta T = time between the last two camera frames (ms, max 100).
+                send_pid_data(a->steering_fd, PERIOD_MS, 0 /* LINE_DISTANCE */, out.lane_error, 0);
             } else {
                 send_manual_steering(a->steering_fd, 1, out.brake, out.speed, out.angle);
+                last_brake = out.brake;                  // STEP 1: keep track of what the motor was told
+                last_speed = out.speed;
             }
         }
+        prev_auto = cmd.auto_mode;                       // STEP 1
 
         wait_next_period(&next);
     }

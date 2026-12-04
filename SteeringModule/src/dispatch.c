@@ -41,6 +41,12 @@ void dispatch_data(const uint8_t *payload, uint8_t payload_length){
         get_pid_params()->k_p = payload[K_P_IDX];
     break;
 
+    case MOTOR_MSG_ID:   // [4, dir, brake, speed]
+        PORTB = (PORTB & ~((1 << PB2) | (1 << PB1)))
+            | (payload[2] << PB2) | (!payload[1] << PB1);
+        OCR0B = payload[3];
+    break;
+
     case PKT_WHO_ARE_YOU:
         send_port_identifier(FD_STEERING_MODULE);
     break;

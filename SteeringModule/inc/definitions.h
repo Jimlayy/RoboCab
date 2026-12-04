@@ -14,6 +14,7 @@ typedef enum {
     MOTOR_SERVO_MSG_ID = 1,
     PID_DATA_MSG_ID,
     PID_PARAM_MSG_ID,
+    MOTOR_MSG_ID,
 } MESSAGE_IDS;
 
 //MOTOR

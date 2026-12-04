@@ -123,9 +123,9 @@ int main(void) {
 
     stdout = &mystdout;
 	
-    // init_odometry(); // For odometry: Pin 9 on IDC to PD2 and Pin 10 on IDC to PD3
-	// init_ADC(); // PA2
-	// init_IMU();
+    init_odometry(); // For odometry: Pin 9 on IDC to PD2 and Pin 10 on IDC to PD3
+	init_ADC(); // PA2
+	init_IMU();
 	
 	
     while(1) {
