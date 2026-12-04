@@ -115,16 +115,6 @@ static void vision_from_camera(const camera_data_t *cam, vision_data_t *v)
 
 /* ---------- Auto mode helpers ---------- */
 
-/* The edge a -> b, or NULL if there is no road between them */
-static const edge_t *find_edge(const graph_t *g, int a, int b)
-{
-    const node_t *n = &g->nodes[a];
-    for (int e = 0; e < n->num_edges; e++)
-        if (n->edges[e].to == b)
-            return &n->edges[e];
-    return NULL;
-}
-
 /* Change of heading at node 'via' when coming from 'from' and going to 'to'.
  * N=0, E=1, S=2, W=3, so (out - in) mod 4 is 0 = straight, 1 = right, 3 = left
  * and 2 = back the way we came. Returns -1 if one of the edges does not exist. */
@@ -134,11 +124,12 @@ static int heading_change(const graph_t *g, int from, int via, int to)
     const edge_t *out = find_edge(g, via, to);
     if (!in || !out)
         return -1;
-    return (out->leaves_as - in->leaves_as + 4) % 4;
+    return (out->leaves_as - in->arrives_as + 4) % 4;   // arrival heading, not departure (curves)
 }
 
 /* True if the car can drive the whole route: every edge exists and no node
- * makes the car turn back. Checked once when the route is planned. */
+ * makes the car turn back. Checked once when the route is planned. The search
+ * already avoids backwards turns, so this is only a final safety check. */
 static bool route_valid(const graph_t *g, const int *route, int len)
 {
     if (len < 2 || !find_edge(g, route[0], route[1]))
@@ -167,13 +158,6 @@ static uint32_t odo_pulses(const sensor_data_t *sd)
     return (sd->odo_left_pulse + sd->odo_right_pulse) / 2;
 }
 
-/* TODO: map the GUI's node names ("A3") to graph indices, e.g. a name per node in map.txt */
-static int node_from_name(const char *name)
-{
-    (void)name;
-    return NO_NODE;
-}
-
 /* Lateral error from the camera. 0 = where we want to be, > 0 = too far right
  * (choose the sign so it matches how the PD loop turns the servo).
  * Returns false if no line is seen. */
@@ -194,9 +178,9 @@ static bool lane_error(const vision_data_t *v, int16_t *error)
 static void start_mission(auto_ctx_t *ac, const graph_t *g, const command_data_t *cmd,
                           const sensor_data_t *sd)
 {
-    int start = node_from_name(cmd->start);
-    int goal  = node_from_name(cmd->goal);
-
+    int start = node_from_name(g, cmd->start);
+    int goal  = node_from_name(g, cmd->goal);
+    
     // start_prev = the node the car came from, i.e. which way the car faces.
     // The first step may not go straight back to it (that would be a U-turn), but
     // the route may come back to it later through a loop.
@@ -204,15 +188,18 @@ static void start_mission(auto_ctx_t *ac, const graph_t *g, const command_data_t
     if (ac->phase == AUTO_DONE && ac->route_len >= 2 && ac->route[ac->route_len - 1] == start)
         start_prev = ac->route[ac->route_len - 2];   // continue from where the last mission ended
     else if (start != NO_NODE && g->nodes[start].num_edges > 0)
-        // First mission: the direction is set from assuming the car came from start's first neighbour.
-        start_prev = g->nodes[start].edges[0].to;
+        // First mission: the GUI says which node the car came from
+        start_prev = node_from_name(g, cmd->prev_start);
 
-    // TODO: goal_prev for pickup nodes that must be entered from one direction
-    ac->route_len = shortest_path_no_uturn(g, start_prev, start, goal, NO_NODE, ac->route);
+    // The node the car must arrive at the goal from (NO_NODE = any direction)
+    int goal_prev = node_from_name(g, cmd->prev_goal);
+
+    ac->route_len = shortest_path_no_uturn(g, start_prev, start, goal, goal_prev, ac->route);
     // No route, already at the goal, or the map makes the car turn back somewhere
     if (!route_valid(g, ac->route, ac->route_len)) {
         ac->route_len = 0;
         ac->phase = AUTO_IDLE;              // TODO: tell the GUI why the mission was refused
+        printf("Mission refused: no route without turning back\n");
         return;
     }
     ac->car.route_index  = 0;
