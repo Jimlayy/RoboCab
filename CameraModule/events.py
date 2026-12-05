@@ -4,9 +4,10 @@ process over a UNIX datagram socket.
 An event is only sent when a new state has held for EVENT_FRAMES frames in a row,
 so a single noisy frame never triggers a message.
 
-Messages are JSON, one per datagram:
-    {"event": "distance", "left": int | null, "right": int | null}
-    {"event": "stop_line"}
+Messages are plain text, one per datagram:
+    DISTANCE <left> <right>          (-1 = no line on that side), every frame
+    INTERSECTION LEFT|RIGHT|BOTH     a line that was seen is gone
+    STOP_LINE                        a line across the road has appeared
 """
 import json
 import math
@@ -69,12 +70,21 @@ def update(lines, distance_left, distance_right, DOT_CORDS):
     right = -1 if distance_right is None else distance_right
     
     send("distance", quiet=True, left=left, right=right)
-    # Intersection: we had lines on both sides, and now one or both are gone
+    # Intersection: a line that was there before is gone (from any earlier state).
+    # Before, this only fired when coming from "both lines seen", so a junction reached
+    # with one line (e.g. right after a turn) was missed (audit #31). False events
+    # (a line lost in a curve) are filtered out by odometry in the C program.
     previous = _sides["stable"]
     state = (distance_left is not None, distance_right is not None)
-    if debounce(_sides, state) and previous == (True, True):
-        side = {(False, True): "left", (True, False): "right", (False, False): "both"}[state]
-        send("intersection", side=side)
+    if debounce(_sides, state) and previous is not None:
+        lost_left  = previous[0] and not state[0]
+        lost_right = previous[1] and not state[1]
+        if lost_left or lost_right:
+            if state == (False, False):
+                side = "both"
+            else:
+                side = "left" if lost_left else "right"   # the side that opened up
+            send("intersection", side=side)
 
     # Stop line: a line across the road has appeared
     if debounce(_stop, has_stop_line(lines, DOT_CORDS)) and _stop["stable"]:

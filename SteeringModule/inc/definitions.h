@@ -20,7 +20,7 @@ typedef enum {
 //MOTOR
 #define MOTOR_FREQ 500
 #define MOTOR_PRESCALER 64
-#define TOP (F_CPU / (2 * MOTOR_FREQ * MOTOR_PRESCALER))
+#define TOP (F_CPU / (2UL * MOTOR_FREQ * MOTOR_PRESCALER))
 
 //SERVO
 #define SERVO_PW_TIME_MS_MIN 1

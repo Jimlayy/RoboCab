@@ -64,6 +64,7 @@ void assign_pid_output(int32_t pid_output, uint8_t sensor_mode){
         else if (pw < SERVO_PULSE_WIDTH_MIN) pw = SERVO_PULSE_WIDTH_MIN;
         OCR1A = (uint16_t)pw;
     break;
+    }
     case JUNCTION_DISTANCE:
         if ((int32_t)OCR0B + pid_output > OCR0A){
             OCR0B = OCR0A - 1;  // don't assign full power to be able to change direction (not possible with 100% duty cycle)

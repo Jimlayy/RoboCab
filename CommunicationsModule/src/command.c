@@ -41,6 +41,14 @@ void camera_data_get(camera_data_t *out)
     pthread_mutex_unlock(&lock);
 }
 static camera_data_t camera = { .distance_left = -1, .distance_right = -1 };
+
+/* True if cmd starts with prefix. Used so that "START_PREVIOUS B" is never read as
+ * "START" with the arguments "_PREVIOUS" and "B" (audit #2). */
+static int starts_with(const char *cmd, const char *prefix)
+{
+    return strncmp(cmd, prefix, strlen(prefix)) == 0;
+}
+
 /* Parses one command and updates the shared struct */
 static void save_command(const char *cmd)
 {
@@ -71,15 +79,18 @@ else if (strcmp(cmd, "INTERSECTION BOTH")  == 0) camera.action = INTERSECTION_BO
 else if (strcmp(cmd, "STOP_LINE")          == 0) camera.action = STOP;
 
 
-        else if (sscanf(cmd, "START %31s %31s", start, goal) == 2) {
+    else if (starts_with(cmd, "START ") &&
+             sscanf(cmd + 6, "%31s %31s", start, goal) == 2) {
         strcpy(latest.start, start);
         strcpy(latest.goal, goal);
         latest.new_mission = 1;
     }
-    else if (sscanf(cmd, "START_PREVIOUS %f", &start_prev) == 1) {
+    else if (starts_with(cmd, "START_PREVIOUS ") &&
+             sscanf(cmd + 15, "%31s", start_prev) == 1) {      // %31s: a node name, not %f
         strcpy(latest.prev_start, start_prev);
     }
-    else if (sscanf(cmd, "GOAL_PREVIOUS %f", &goal_prev) == 1) {
+    else if (starts_with(cmd, "GOAL_PREVIOUS ") &&
+             sscanf(cmd + 14, "%31s", goal_prev) == 1) {
         strcpy(latest.prev_goal, goal_prev);
     }
     printf("'%s'\n", cmd);

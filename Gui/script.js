@@ -99,7 +99,8 @@ function updateStartButton() {
 }
 
 startBtn.addEventListener("click", () => {
-  send(`START ${start} ${stop}`);
+  // The directions first, START last: START is what makes the car plan, so the
+  // directions must already be there when it arrives (audit #2).
   for (const node of nodes) {
     if (node.id === start) {
       send(`START_PREVIOUS ${node.previous}`);
@@ -107,6 +108,7 @@ startBtn.addEventListener("click", () => {
       send(`GOAL_PREVIOUS ${node.previous}`);
     }
   }
+  send(`START ${start} ${stop}`);
 });
 
 // Re-check whenever the connection status changes (script.js switches its class on/off)

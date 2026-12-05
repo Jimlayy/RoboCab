@@ -64,6 +64,12 @@ def handle_command(cmd: str) -> str:
         case ["START", start, goal]:
             send_to_c(cmd)
             return f"SKickar information om upphämtning {start} och avlämning {goal}"
+        case ["START_PREVIOUS", node]:
+            send_to_c(cmd)
+            return f"Upphämtningen ska nås från {node}"
+        case ["GOAL_PREVIOUS", node]:
+            send_to_c(cmd)
+            return f"Avlämningen ska nås från {node}"
         case _:
             return "OKÄNT KOMMANDO: " + cmd
 

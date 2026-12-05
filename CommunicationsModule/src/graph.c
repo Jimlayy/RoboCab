@@ -54,21 +54,47 @@ int node_from_name(const graph_t *g, const char *name)
 
 int construct_graph(graph_t *g)
 {
-    // Replace with the actual track (later: read from a file)
-    static const char names[] = "ABCDE";           // one name per node, in index order
-    *g = (graph_t){ .num_nodes = 5 };              // start from an empty graph
+    // The track as drawn in the GUI (Gui/index.html). x grows east, y grows south.
+    // Working assumption until the real track is finished: change this function,
+    // the GUI and PICKUPS in tests/test_graph.c together when the track changes.
+    //
+    //   A ---- B ---- C      A, C, G, I: corners, marked so the camera sees them
+    //   |             |      B: pickup on the straight road
+    //   D ---- E ---- F      D, E, F, H: T-junctions (also pickups)
+    //   |      |      |
+    //   G ---- H ---- I
+    //
+    // Every node must be visible to the camera (stop line or junction), otherwise the
+    // car's node counting goes out of sync (audit #32).
+    static const char names[] = "ABCDEFGHI";       // one name per node, in index order
+    enum { A, B, C, D, E, F, G, H, I };
+
+    // TODO (measure on the track): segment lengths in cm. For now proportional
+    // to the GUI drawing (170 px across, 110 px down).
+    const float ACROSS = 170.0f;
+    const float DOWN   = 110.0f;
+
+    *g = (graph_t){ .num_nodes = 9 };              // start from an empty graph
     for (int i = 0; i < g->num_nodes; i++) {
         g->nodes[i].id   = i;
         g->nodes[i].name = names[i];
+        g->nodes[i].type = NODE_STOPLINE;          // corners A, C, G, I
     }
-    g->nodes[2].type = NODE_INTERSECTION;
+    g->nodes[B].type = NODE_PICKUP;
+    g->nodes[D].type = g->nodes[E].type = g->nodes[F].type = g->nodes[H].type = NODE_INTERSECTION;
 
-    int err = 0;
-    err |= graph_add_edge(g, 0, 1, 100, DIR_WEST,  DIR_WEST);   // straight roads:
-    err |= graph_add_edge(g, 1, 2,  50, DIR_SOUTH, DIR_SOUTH);  // same direction twice
-    err |= graph_add_edge(g, 0, 3,  40, DIR_SOUTH, DIR_SOUTH);
-    err |= graph_add_edge(g, 3, 2,  60, DIR_WEST,  DIR_WEST);
-    err |= graph_add_edge(g, 2, 4,  80, DIR_WEST,  DIR_WEST);
+    int err = 0;                                   // all roads are straight: same direction twice
+    err |= graph_add_edge(g, A, B, ACROSS, DIR_EAST,  DIR_EAST);
+    err |= graph_add_edge(g, B, C, ACROSS, DIR_EAST,  DIR_EAST);
+    err |= graph_add_edge(g, D, E, ACROSS, DIR_EAST,  DIR_EAST);
+    err |= graph_add_edge(g, E, F, ACROSS, DIR_EAST,  DIR_EAST);
+    err |= graph_add_edge(g, G, H, ACROSS, DIR_EAST,  DIR_EAST);
+    err |= graph_add_edge(g, H, I, ACROSS, DIR_EAST,  DIR_EAST);
+    err |= graph_add_edge(g, A, D, DOWN,   DIR_SOUTH, DIR_SOUTH);
+    err |= graph_add_edge(g, C, F, DOWN,   DIR_SOUTH, DIR_SOUTH);
+    err |= graph_add_edge(g, D, G, DOWN,   DIR_SOUTH, DIR_SOUTH);
+    err |= graph_add_edge(g, E, H, DOWN,   DIR_SOUTH, DIR_SOUTH);
+    err |= graph_add_edge(g, F, I, DOWN,   DIR_SOUTH, DIR_SOUTH);
     return err ? -1 : 0;
 }
 
