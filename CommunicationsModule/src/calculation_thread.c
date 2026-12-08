@@ -1,19 +1,15 @@
 /*
- * calculation_thread.c - See threads.h for why this thread exists.
+ * calculation_thread.c - Decides how the car drives, 20 times a second.
  *
- * TODO, in a loop until shared_is_running() is false:
- *   1. read sensor, camera and laptop data from shared_state;
- *   2. new PID parameters -> steering_send_pid_params;
- *   3. new mission -> route_plan_mission;
- *   4. localisation_update; node reached -> steering_send_next_node and
- *      pc_link_send_position; lost -> pc_link_send_status;
- *   5. delta T = time between the last two camera frames;
- *   6. decide_directive -> steering_send_directive;
- *   7. steering_send_lcd_values;
- *   8. logger_data with the values and the decision;
- *   9. sleep until the next period.
- * On exit, send a stop directive so the car is left standing still.
+ * Each period: read the latest command (command.c), sensor data (sensor_data.c) and
+ * camera data, then
+ *   - manual mode: turn the drive command into speed and angle (manual_directive);
+ *   - auto mode:   run the mission state machine (auto_step): plan the two legs of a
+ *                  mission (start_mission), follow the lane with the PD loop in the
+ *                  steering module, detect nodes and turn at them, wait at the pickup.
+ * Status and measurements go to the GUI through status.c. On exit the car is stopped.
  */
+ 
 #include <stddef.h>
 #include <string.h>
 #include <time.h>
@@ -35,6 +31,8 @@
 
 /* ---------- Auto mode tuning (all TODO: measure on the real car) ---------- */
 #define AUTO_SPEED          80    // motor speed 0..255 when following the lane
+#define SPEED_STEP          10    // #14: SPEED UP / SPEED DOWN changes both speeds by this much
+#define MAX_SPEED           125   // #14: the steering module's motor TOP: higher gives no more speed
 #define AUTO_TURN_SPEED     60    // motor speed while turning in an intersection
 #define AUTO_TURN_ANGLE     300   // servo offset from 1500 while turning (open loop)
 #define OBSTACLE_DIST       400   // STEP 1: TODO measure - raw ADC value at the wanted stop distance (higher = closer)
@@ -59,6 +57,7 @@
 #define PICKUP_WAIT_MS      3000  // #12: how long the car stands still at the pickup
 #define START_POSE_PREV     "A"   // #12: where the car starts. GUI: "Place robot HERE"
 #define START_POSE_NODE     "B"   // at B, "Direction ->", so it came from A
+#define GUI_TIMEOUT_MS      1000  // #18: no command from the GUI for this long -> manual stop
 
 /* Auto mode is a state machine. One call to auto_step() = one period. */
 typedef enum {
@@ -120,14 +119,25 @@ typedef struct {
     int16_t  lane_error;    // only used when use_pd is true
 } auto_output_t;
 
+/* #14: settings that can be changed from the GUI while the program runs. Only the
+ * calculation thread uses them. They go back to the defines when the program restarts. */
+static uint8_t  manual_speed  = MANUAL_SPEED;
+static uint8_t  auto_speed    = AUTO_SPEED;
+static uint16_t obstacle_dist = OBSTACLE_DIST;
+
+static uint8_t clamp_speed(int v)
+{
+    return v < 0 ? 0 : v > MAX_SPEED ? MAX_SPEED : (uint8_t)v;
+}
+
 /* Translate a manual command into speed and steering angle */
 static void manual_directive(drive_cmd_t d, bool* motor_dir, bool* motor_brake, int16_t *speed, int16_t *angle)
 {
     switch (d) {
-    case DRIVE_FORWARD: *speed =  MANUAL_SPEED; *angle = 1500; *motor_dir = 1; *motor_brake = 0;            break;
-    case DRIVE_BACK:    *speed =  MANUAL_SPEED; *angle = 1500; *motor_dir = 0; *motor_brake = 0;             break;
-    case DRIVE_LEFT:    *speed =  MANUAL_SPEED; *angle = 1500 - MANUAL_ANGLE; *motor_dir = 1; *motor_brake = 0; break;
-    case DRIVE_RIGHT:   *speed =  MANUAL_SPEED; *angle = 1500 + MANUAL_ANGLE; *motor_dir = 1; *motor_brake = 0; break;
+    case DRIVE_FORWARD: *speed =  manual_speed; *angle = 1500; *motor_dir = 1; *motor_brake = 0;            break;
+    case DRIVE_BACK:    *speed =  manual_speed; *angle = 1500; *motor_dir = 0; *motor_brake = 0;             break;
+    case DRIVE_LEFT:    *speed =  manual_speed; *angle = 1500 - MANUAL_ANGLE; *motor_dir = 1; *motor_brake = 0; break;
+    case DRIVE_RIGHT:   *speed =  manual_speed; *angle = 1500 + MANUAL_ANGLE; *motor_dir = 1; *motor_brake = 0; break;
     default:            *speed = 0;             *angle = 1500;     *motor_dir = 1;     *motor_brake = 1;     break;  // STOP
     }
 }
@@ -441,7 +451,7 @@ static void auto_step(auto_ctx_t *ac, const graph_t *g, const sensor_data_t *sd,
             ac->lines_lost  = false;
             out->use_pd     = true;
             out->brake      = false;
-            out->speed      = AUTO_SPEED;
+            out->speed      = auto_speed;
             out->lane_error = err;
             break;
         }
@@ -492,7 +502,7 @@ static void auto_step(auto_ctx_t *ac, const graph_t *g, const sensor_data_t *sd,
         break;
     }
 
-    if (sd->distance > OBSTACLE_DIST) {       // obstacle ahead (requirement 23) overrides everything
+    if (sd->distance > obstacle_dist) {       // obstacle ahead (requirement 23) overrides everything
         out->use_pd = false;
         out->brake  = true;
         out->speed  = 0;
@@ -537,6 +547,8 @@ void *calculation_thread(void *ctx)
     int last_brake = -1, last_speed = -1;
     int prev_auto  = 0;          // STEP 1: auto_mode last period, to detect entering auto (#6)
     bool prev_obstacle = false;  // #16: obstacle seen last period, to report changes only
+    bool prev_gui_alive = false; // #18: GUI heard from last period, to report changes only
+    uint8_t kp = DEFAULT_KP, kd = DEFAULT_KD;   // #15: current PD parameters, changed with PID
     
     struct timespec last_frame = {0};   // STEP 2 (#22): frame the last PD packet was based on
     // get the current time and set the clock to it
@@ -549,7 +561,7 @@ void *calculation_thread(void *ctx)
         clock_gettime(CLOCK_MONOTONIC, &now);
         bool sensor_ok = get_sensor_data(&sd) == 0 && ms_between(&sd.timestamp, &now) < SENSOR_TIMEOUT_MS;
         // #16: one obstacle check for both modes. The GUI is told when it changes.
-        bool obstacle = sensor_ok && sd.distance > OBSTACLE_DIST;
+        bool obstacle = sensor_ok && sd.distance > obstacle_dist;
         if (obstacle != prev_obstacle) {
             if (obstacle)
                 status_send("OBSTACLE ahead, stopping");
@@ -575,6 +587,43 @@ void *calculation_thread(void *ctx)
         if (cmd.new_pose)                            // #12: the car was placed by hand
             set_pose(&ac, &graph, &cmd);
 
+        if (cmd.new_pid) {                           // #15: new PD parameters from the laptop
+            kp = (uint8_t)cmd.kp;
+            kd = (uint8_t)cmd.kd;
+            send_pid_params(a->steering_fd, kp, kd); // used from the next PD packet
+            status_send("PID SET kp=%u kd=%u", (unsigned)kp, (unsigned)kd);
+        }
+                // #14: the GUI's buttons
+        if (cmd.ping)                                // proves the whole chain works, C program included
+            status_send("PONG");
+        if (cmd.speed_change) {
+            manual_speed = clamp_speed(manual_speed + SPEED_STEP * cmd.speed_change);
+            auto_speed   = clamp_speed(auto_speed   + SPEED_STEP * cmd.speed_change);
+            status_send("SPEED manual=%u auto=%u (max %d)",
+                        (unsigned)manual_speed, (unsigned)auto_speed, MAX_SPEED);
+        }
+        if (cmd.calibrate) {                         // an object is held at the wanted stop distance
+            if (sensor_ok) {
+                obstacle_dist = sd.distance;
+                status_send("CALIBRATED obstacle distance=%u", (unsigned)obstacle_dist);
+            } else {
+                status_send("CALIBRATE FAILED no sensor data");
+            }
+        }
+        if (cmd.status) {
+            char pos[24] = "unknown";
+            if (mission_running(&ac) && ac.car.to_node != NO_NODE)
+                snprintf(pos, sizeof pos, "%c->%c",
+                         graph.nodes[ac.car.from_node].name, graph.nodes[ac.car.to_node].name);
+            else if (ac.pose_known)
+                snprintf(pos, sizeof pos, "%c(from %c)",
+                         graph.nodes[ac.pose_node].name, graph.nodes[ac.pose_prev].name);
+            status_send("STATUS mode=%s phase=%s pos=%s kp=%u kd=%u speed=%u/%u obstacle_dist=%u sensor=%s",
+                        cmd.auto_mode ? "auto" : "manual", PHASE_NAMES[ac.phase], pos,
+                        (unsigned)kp, (unsigned)kd, (unsigned)manual_speed, (unsigned)auto_speed,
+                        (unsigned)obstacle_dist, sensor_ok ? "ok" : "missing");
+        }
+
         // #20: leaving auto mode ends the mission, so switching back doesn't resume it
         if (prev_auto && !cmd.auto_mode && mission_running(&ac)) {
             if (ac.phase != AUTO_AT_PICKUP)
@@ -585,6 +634,21 @@ void *calculation_thread(void *ctx)
         }
 
         if (!cmd.auto_mode) {
+            // #18: no word from the GUI (laptop gone, wifi lost): stop, and forget the
+            // latched command so the car doesn't drive off again when the GUI comes back
+            bool gui_alive = cmd.last_gui.tv_sec != 0 &&
+                             ms_between(&cmd.last_gui, &now) < GUI_TIMEOUT_MS;
+            if (!gui_alive && cmd.drive != DRIVE_STOP) {
+                command_stop_drive();
+                cmd.drive = DRIVE_STOP;
+            }
+            if (gui_alive != prev_gui_alive) {
+                if (gui_alive)
+                    status_send("GUI connected");
+                else
+                    status_send("GUI LOST, stopping");
+                prev_gui_alive = gui_alive;
+            }
             if (cmd.new_mission)                     // #19: don't drop an order silently
                 status_send("MISSION REFUSED manual mode");
             if (cmd.drive != DRIVE_STOP && ac.pose_known) {   // #12: moved by hand
@@ -606,7 +670,7 @@ void *calculation_thread(void *ctx)
             // STEP 1 (#6): K_p/K_d start at 0 in the steering module. Send them every
             // time auto mode is entered, so a steering module reset between runs gets them too.
             if (!prev_auto)
-                send_pid_params(a->steering_fd, DEFAULT_KP, DEFAULT_KD);
+                send_pid_params(a->steering_fd, kp, kd);
 
             if (cmd.new_mission)
                 start_mission(&ac, &graph, &cmd, &sd);

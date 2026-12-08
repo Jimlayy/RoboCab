@@ -12,8 +12,9 @@
 #include <time.h>
 #include "sensor_data.h"
 #include <sys/stat.h>
+#include <stdbool.h>
 
-#define DEBUG_SENSOR 1   // set to 0 to turn the print off
+#define DEBUG_SENSOR 0   // set to 0 to turn the print off
 
 #if DEBUG_SENSOR
 static void debug_print_sensor_data(void)
@@ -92,6 +93,7 @@ int poll_port(int fd, volatile sig_atomic_t *running)
     struct pollfd pfd = { .fd = fd, .events = POLLIN };
     parser_t package_context;
     parser_init(&package_context, save_packet);
+    bool quiet = false;   // #23: report silence once, not every 500 ms
 
     while (*running) {
         int r = poll(&pfd, 1, 500);
@@ -102,8 +104,11 @@ int poll_port(int fd, volatile sig_atomic_t *running)
             return -1;
         }
         if (r == 0) {
-            fprintf(stderr, "No data on port for 500 ms\n");
-            continue;                          // timeout: just wait again
+            if (!quiet) {
+                fprintf(stderr, "No data on port fd %d\n", fd);
+                quiet = true;
+            }
+            continue;                       // timeout: just wait again
         }
         if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) {
             fprintf(stderr, "Port lost (cable unplugged?)\n");
@@ -122,6 +127,10 @@ int poll_port(int fd, volatile sig_atomic_t *running)
                 #if DEBUG_SENSOR
                     debug_print_sensor_data();
                 #endif
+        }
+        if (quiet) {
+            fprintf(stderr, "Data on port fd %d again\n", fd);
+            quiet = false;
         }
     }
     return 0;
@@ -151,8 +160,8 @@ int write_all(int fd, const uint8_t *buf, size_t n)
 int identify_port(int fd, int timeout_ms)
 {
     uint8_t request[] = { UART_HEADER_BYTE, 1, PKT_WHO_ARE_YOU, PKT_WHO_ARE_YOU };
-    if (write_all(fd, request, sizeof request) != 0){
-        printf("write failed");
+    if (write_all(fd, request, sizeof request) != 0) {
+        fprintf(stderr, "identify_port: write failed on fd %d\n", fd);
         return -1;
     }
 
@@ -162,21 +171,17 @@ int identify_port(int fd, int timeout_ms)
 
     while (len < sizeof buf && poll(&pfd, 1, timeout_ms) > 0) {
         ssize_t n = read(fd, buf + len, sizeof buf - len);
-	for (ssize_t i=0; i < n; i++) {
-		printf("read char from fd%d: %u\n", fd, buf[i]);
-	}
         if (n <= 0)
-
             break;
-        len += n;
+        len += (size_t)n;
 
         // Look for the reply anywhere in what we have received so far
         for (size_t i = 0; i + 4 < len; i++) {
-		printf("searching for reply");
             if (buf[i] == UART_HEADER_BYTE && buf[i + 1] == 2 && buf[i + 2] == COM_MODULE_PORT_ID
                 && buf[i + 4] == (COM_MODULE_PORT_ID ^ buf[i + 3]))
                 return buf[i + 3];
         }
     }
+    fprintf(stderr, "identify_port: no reply on fd %d (%zu bytes received)\n", fd, len);
     return -1;
 }

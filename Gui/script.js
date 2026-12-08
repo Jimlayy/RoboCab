@@ -68,7 +68,14 @@ document.getElementById("msg").addEventListener("keydown", (e) => {
 
 connect();   // försök ansluta direkt när sidan laddas
 
- let start = null;
+// #18: heartbeat. The car stops in manual mode if it hears nothing from the GUI for
+// a second, so a lost laptop or wifi can't leave it driving.
+setInterval(() => {
+  if (ws && ws.readyState === WebSocket.OPEN)
+    ws.send("ALIVE");                    // ws.send, not send(), so it isn't logged
+}, 300);
+
+let start = null;
 let stop = null;
 
 function updateNodeColors(start, stop) {

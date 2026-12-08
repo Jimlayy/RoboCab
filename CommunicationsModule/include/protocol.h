@@ -1,6 +1,6 @@
 #ifndef PROTOCOL_H
 #define PROTOCOL_H
-#define PKT_SENSOR          0x01
+#define PKT_SENSOR          0x10   // #28: must differ from COM_MODULE_PORT_ID (1) in common_defs.h
 #define PKT_SENSOR_LEN      24     // type + dist(2) + 4 x odo(4) + accel(2) + gyro(2) + imu_ok(1)
 
 #define PKT_MAN_STEERING      1

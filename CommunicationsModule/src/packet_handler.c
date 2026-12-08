@@ -7,6 +7,8 @@
 #include "common_defs.h"
 #include "sensor_data.h"
 
+#define DEBUG_UART 0   // #23: 1 = print every frame sent to the steering module (40 per second)
+
 // Assemble two bytes into a 16-bit number (little-endian: low byte first)
 static uint16_t get_u16(const uint8_t *p) { return (uint16_t)(p[0]) | (p[1]<<8); }
 static int16_t  get_i16(const uint8_t *p) { return (int16_t)get_u16(p); }
@@ -18,7 +20,7 @@ static uint32_t get_u32(const uint8_t *p)
           ((uint32_t)p[2] << 16)  | ((uint32_t)p[3] << 24);
 }
 
-// Split a 16-bit number into two bytes (little-endian: low byte first)
+// Split a 16-bit number into two bytes (big-endian: high byte first, as the steering module reads it)
 static void put_u16(uint8_t *p, uint16_t v) { p[0] = (v>>8) & 0xFF; p[1] = (v); }
 
 /* ---------- Receiving ---------- */
@@ -47,6 +49,10 @@ void save_packet(const uint8_t *data, uint8_t len)
         sensor_data_update(&s);
         break;
     }
+
+    case COM_MODULE_PORT_ID:     // a late reply to "who are you?" (identify_port): nothing to do
+        break;
+
     default:
         fprintf(stderr, "Unknown packet type 0x%02X\n", data[0]);
     }
@@ -73,11 +79,12 @@ int send_packet(int fd, const uint8_t *data, uint8_t len)
     }
     frame[2 + len] = checksum;
 
-
-    printf("[uart] frame (%u):", len + 3);
-    for (size_t i = 0; i < (size_t)len + 3; i++)
-        printf(" %02X", frame[i]);
-    printf("\n");
+    #if DEBUG_UART
+        printf("[uart] frame (%u):", len + 3);
+        for (size_t i = 0; i < (size_t)len + 3; i++)
+            printf(" %02X", frame[i]);
+        printf("\n");
+    #endif
 
 
     return write_all(fd, frame, (size_t)len + 3);
@@ -86,19 +93,12 @@ int send_packet(int fd, const uint8_t *data, uint8_t len)
 // send manual mode steering parameters. Angle is between 1000 and 2000
 int send_manual_steering(int fd, bool motor_dir, bool motor_brake, uint8_t speed, uint16_t angle)
 {
-    //printf("start send manual steering\n");
     uint8_t data[PKT_MAN_STEERING_LEN];
     data[0] = PKT_MAN_STEERING;
     data[1] = motor_dir;
     data[2] = motor_brake;
     data[3] = speed;
     put_u16(&data[4], angle);
-
-    /*  printf("[pkt] bytes (%zu):", sizeof data);
-    for (size_t i = 0; i < sizeof data; i++)
-        printf(" %02X", data[i]);
-    printf("\n");
-     */
     return send_packet(fd, data, sizeof data);
    
 }
