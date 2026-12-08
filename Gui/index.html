@@ -23,11 +23,13 @@
     <button onclick="send('STATUS')">Status</button>
     <button onclick="send('PING')">Ping</button>
     <button onclick="send('TIME')">Tid</button>
+    <button onclick="send('POSE A B')">Bilen står på start (B)</button>
   </p>
 
   <p>
     <input id="msg" placeholder="Eget kommando..." size="28">
     <button onclick="send(document.getElementById('msg').value)">Skicka</button>
+    <span id="telemetry">Inga mätvärden än</span>
   </p>
 
   <div id="log"></div>

@@ -30,6 +30,9 @@ typedef struct {
     char goal[32];          // drop-off
     char prev_start[32];     // Node that make sure the robot makes pickups on the right side of the road
     char prev_goal[32];      // Node that make sure the robot makes drop-offs on the right side of the road
+    char pose_prev[32];      // #12: POSE <prev> <node>: the car stands at node, came from prev
+    char pose_node[32];
+    int  new_pose;           // 1 the first time it is read after a POSE
     int new_mission;        // 1 the first time it is read after a START
 } command_data_t;
 

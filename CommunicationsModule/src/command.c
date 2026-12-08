@@ -29,7 +29,8 @@ void command_data_get(command_data_t *out)
 {
     pthread_mutex_lock(&lock);
     *out = latest;
-    latest.new_mission = 0;       
+    latest.new_mission = 0;    
+    latest.new_pose = 0;   
     pthread_mutex_unlock(&lock);
 }
 
@@ -55,6 +56,7 @@ static void save_command(const char *cmd)
     printf("Saving command\n");
     char start[32], goal[32];
     char start_prev[32], goal_prev[32];
+    char pose_prev[32], pose_node[32];
 
     float left, right;
 
@@ -92,6 +94,11 @@ else if (strcmp(cmd, "STOP_LINE")          == 0) camera.action = STOP;
     else if (starts_with(cmd, "GOAL_PREVIOUS ") &&
              sscanf(cmd + 14, "%31s", goal_prev) == 1) {
         strcpy(latest.prev_goal, goal_prev);
+    }
+    else if (starts_with(cmd, "POSE ") && sscanf(cmd + 5, "%31s %31s", pose_prev, pose_node) == 2){
+        strcpy(latest.pose_prev, pose_prev);
+        strcpy(latest.pose_node, pose_node);
+        latest.new_pose = 1;
     }
     printf("'%s'\n", cmd);
     pthread_mutex_unlock(&lock);

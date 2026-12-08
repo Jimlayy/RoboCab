@@ -43,7 +43,13 @@ function connect() {
 
   // De fyra händelserna en WebSocket har:
   ws.onopen    = ()  => { setStatus(true);  log("[ansluten till bryggan]"); };
-  ws.onmessage = (e) => log("Pi: " + e.data);       // svar från Pi:n via bryggan
+  ws.onmessage = (e) => {
+    if (e.data.startsWith("SENSOR ")) {             // #13: measurements twice a second: show, don't log
+      document.getElementById("telemetry").textContent = e.data.slice(7);
+    } else {
+      log("Pi: " + e.data);                         // replies and status messages from the car
+    }
+  };
   ws.onclose   = ()  => { setStatus(false); log("[frånkopplad]"); };
   ws.onerror   = ()  => log("[fel – körs bridge.py?]");
 }

@@ -23,6 +23,7 @@
 #include "packet_handler.h"
 #include "calculation_thread.h"
 #include "graph.h"
+#include "status.h"
 #include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -55,6 +56,9 @@
 #define CREEP_MAX_MS        1000  // STEP 2: same, by time, in case odometry is not counting
 #define TURN_MAX_CM         80.0f // STEP 2: a turn longer than this without lines -> LOST
 #define TURN_MAX_MS         4000  // STEP 2: same, by time
+#define PICKUP_WAIT_MS      3000  // #12: how long the car stands still at the pickup
+#define START_POSE_PREV     "A"   // #12: where the car starts. GUI: "Place robot HERE"
+#define START_POSE_NODE     "B"   // at B, "Direction ->", so it came from A
 
 /* Auto mode is a state machine. One call to auto_step() = one period. */
 typedef enum {
@@ -62,9 +66,15 @@ typedef enum {
     AUTO_FOLLOW_LANE,   // drive along an edge, PD on the line distance
     AUTO_AT_NODE,       // node reached (stop line / intersection): decide what to do
     AUTO_TURN,          // drive through the intersection (open loop) until lines are back
+    AUTO_AT_PICKUP,     // #12: at the pickup: stand still, then drive leg 2
     AUTO_DONE,           // goal reached: stand still
     AUTO_LOST           // We don't know where we are, stand still and wait for further instruction
 } auto_phase_t;
+
+/* Names for the status messages (#13). Must be in the same order as auto_phase_t. */
+static const char *const PHASE_NAMES[] = {
+    "idle", "follow_lane", "at_node", "turn", "at_pickup", "done", "lost"
+};
 
 /* How to leave a node. U-turns are not allowed, so there is none. */
 typedef enum { TURN_STRAIGHT, TURN_RIGHT, TURN_LEFT } turn_t;
@@ -83,7 +93,7 @@ typedef struct {
 typedef struct {
     auto_phase_t phase;
     car_state_t  car;                 // from_node, to_node, dist_on_edge, route_index
-    int          route[MAX_ROUTE];
+    int          route[MAX_ROUTE + 1]; // +1: the node the car came from is stored first
     int          route_len;
     uint32_t     odo_at_node;         // odometry pulses (average) when from_node was passed
     turn_t       turn;                // turn being made in AUTO_TURN
@@ -93,6 +103,12 @@ typedef struct {
     uint32_t        lines_lost_odo;
     struct timespec lines_lost_t;
     struct timespec turn_t;         // STEP 2: when the current turn started
+        int             pose_prev, pose_node;  // #12: car stands at pose_node, came from pose_prev
+    bool            pose_known;
+    int             leg;                   // #12: 1 = to the pickup, 2 = to the drop-off
+    int             leg2[MAX_ROUTE + 1];   // #12: planned when the mission starts
+    int             leg2_len;
+    struct timespec pickup_t;              // #12: when the car stopped at the pickup
 } auto_ctx_t;
 
 /* What auto_step decided this period */
@@ -208,47 +224,114 @@ static bool lane_error(const vision_data_t *v, int16_t *error)
 static bool mission_running(const auto_ctx_t *ac)
 {
     return ac->phase == AUTO_FOLLOW_LANE || ac->phase == AUTO_AT_NODE ||
-           ac->phase == AUTO_TURN;
+           ac->phase == AUTO_TURN        || ac->phase == AUTO_AT_PICKUP;
 }
 
-/* New START: plan the route and start driving */
+/* #13: send a route to the GUI by node names, e.g. "ROUTE LEG1 B C F" */
+static void send_route(const char *label, const graph_t *g, const int *r, int n)
+{
+    char names[128];
+    int k = 0;
+    for (int i = 1; i < n && k + 2 < (int)sizeof names; i++) {   // r[0] is the node the car came from
+        names[k++] = ' ';
+        names[k++] = g->nodes[r[i]].name;
+    }
+    names[k] = '\0';
+    status_send("%s%s", label, names);
+}
+
+/* #12: plan one leg. The car stands at 'node', having come from 'prev', and must reach
+ * 'goal' arriving from 'goal_prev'. The route is written as [prev, node, ..., goal]: with
+ * prev first, AUTO_AT_NODE picks the first turn the same way as at any other node.
+ * Returns the route length (2 = already there), or -1 if there is no allowed route. */
+static int plan_leg(const graph_t *g, int prev, int node, int goal, int goal_prev, int *r)
+{
+    if (prev == NO_NODE || node == NO_NODE || goal == NO_NODE) return -1;
+    int n = shortest_path_no_uturn(g, prev, node, goal, goal_prev, r + 1);
+    if (n < 0) return -1;
+    r[0] = prev;
+    return route_valid(g, r, n + 1) ? n + 1 : -1;
+}
+
+static void begin_route(auto_ctx_t *ac, const sensor_data_t *sd)
+{
+    ac->car.route_index  = 0;
+    ac->car.from_node    = ac->route[0];    // where the car came from
+    ac->car.to_node      = ac->route[1];    // where the car stands now
+    ac->car.dist_on_edge = 0;
+    ac->odo_at_node      = odo_pulses(sd);
+    ac->phase            = AUTO_AT_NODE;    // next period: pick the first turn, or finish at once
+}
+
+
+
+/* New START: plan both legs and start driving. #12: leg 1 starts where the car
+ * actually is, so the car drives to the pickup first. Nothing changes if refused. */
 static void start_mission(auto_ctx_t *ac, const graph_t *g, const command_data_t *cmd,
                           const sensor_data_t *sd)
 {
     if (mission_running(ac)) {                  // #30: one mission at a time
-        printf("Mission refused: a mission is already running\n");
+        status_send("MISSION REFUSED a mission is already running");
         return;
     }
-    int start = node_from_name(g, cmd->start);
-    int goal  = node_from_name(g, cmd->goal);
-    
-    // start_prev = the node the car came from, i.e. which way the car faces.
-    // The first step may not go straight back to it (that would be a U-turn), but
-    // the route may come back to it later through a loop.
-    int start_prev = NO_NODE;
-    if (ac->phase == AUTO_DONE && ac->route_len >= 2 && ac->route[ac->route_len - 1] == start)
-        start_prev = ac->route[ac->route_len - 2];   // continue from where the last mission ended
-    else if (start != NO_NODE && g->nodes[start].num_edges > 0)
-        // First mission: the GUI says which node the car came from
-        start_prev = node_from_name(g, cmd->prev_start);
-
-    // The node the car must arrive at the goal from (NO_NODE = any direction)
-    int goal_prev = node_from_name(g, cmd->prev_goal);
-
-    ac->route_len = shortest_path_no_uturn(g, start_prev, start, goal, goal_prev, ac->route);
-    // No route, already at the goal, or the map makes the car turn back somewhere
-    if (!route_valid(g, ac->route, ac->route_len)) {
-        ac->route_len = 0;
-        ac->phase = AUTO_IDLE;              // TODO: tell the GUI why the mission was refused
-        printf("Mission refused: no route without turning back\n");
+    if (!ac->pose_known) {
+        status_send("MISSION REFUSED position unknown, send POSE first");
         return;
     }
-    ac->car.route_index  = 0;
-    ac->car.from_node    = ac->route[0];
-    ac->car.to_node      = ac->route[1];
-    ac->car.dist_on_edge = 0;
-    ac->odo_at_node      = odo_pulses(sd);
-    ac->phase            = AUTO_FOLLOW_LANE;
+
+    int pickup      = node_from_name(g, cmd->start);
+    int pickup_prev = node_from_name(g, cmd->prev_start);   // arrive at the pickup from here
+    int drop        = node_from_name(g, cmd->goal);
+    int drop_prev   = node_from_name(g, cmd->prev_goal);    // arrive at the drop-off from here
+    if (pickup == NO_NODE || drop == NO_NODE) {
+        status_send("MISSION REFUSED unknown pickup or drop-off");
+        return;
+    }
+    if (!find_edge(g, pickup_prev, pickup) || !find_edge(g, drop_prev, drop)) {
+        status_send("MISSION REFUSED missing or wrong arrival direction");
+        return;
+    }
+
+    static int leg1[MAX_ROUTE + 1];             // static: too big for the thread stack
+    int n1 = plan_leg(g, ac->pose_prev, ac->pose_node, pickup, pickup_prev, leg1);
+    if (n1 < 0) {
+        status_send("MISSION REFUSED no route to the pickup");
+        return;
+    }
+    // Leg 2 starts where leg 1 ends: at the pickup, having come from the node before it
+    int n2 = plan_leg(g, leg1[n1 - 2], leg1[n1 - 1], drop, drop_prev, ac->leg2);
+    if (n2 < 0) {
+        status_send("MISSION REFUSED no route from the pickup to the drop-off");
+        return;
+    }
+
+    memcpy(ac->route, leg1, (size_t)n1 * sizeof leg1[0]);
+    ac->route_len = n1;
+    ac->leg2_len  = n2;
+    ac->leg       = 1;
+    status_send("MISSION ACCEPTED");
+    send_route("ROUTE LEG1", g, ac->route, n1);
+    send_route("ROUTE LEG2", g, ac->leg2, n2);
+    begin_route(ac, sd);
+}
+
+static void set_pose(auto_ctx_t *ac, const graph_t *g, const command_data_t *cmd)
+{
+    if (mission_running(ac)) {
+        status_send("POSE REFUSED a mission is running");
+        return;
+    }
+    int prev = node_from_name(g, cmd->pose_prev);
+    int node = node_from_name(g, cmd->pose_node);
+    if (!find_edge(g, prev, node)) {
+        status_send("POSE REFUSED %s-%s is not a road", cmd->pose_prev, cmd->pose_node);
+        return;
+    }
+    ac->pose_prev = prev;
+    ac->pose_node = node;
+    ac->pose_known = true;
+    if (ac->phase == AUTO_LOST) ac->phase = AUTO_IDLE;
+    status_send("POSE SET at %c, came from %c", g->nodes[node].name, g->nodes[prev].name);
 }
 
 /* The car has passed to_node: move one step along the route */
@@ -275,15 +358,32 @@ static void turn_output(const auto_ctx_t *ac, auto_output_t *out)
     else                             out->angle = 1500;
 }
 
+static void finish_leg(auto_ctx_t *ac, const graph_t *g, const struct timespec *now) 
+{
+    // The car now stands at the end of the route, having come from the node before it
+    ac->pose_prev = ac->route[ac->route_len - 2];
+    ac->pose_node = ac->route[ac->route_len - 1];
+    ac->pose_known = true;
+
+    if (ac->leg == 1) {
+        ac->phase = AUTO_AT_PICKUP;
+        ac->pickup_t = *now;
+        status_send("MISSION PICKUP %c", g->nodes[ac->pose_node].name);
+    } else {
+        ac->phase = AUTO_DONE;
+        status_send("MISSION DONE %c", g->nodes[ac->pose_node].name);
+    }
+}
+
 /* STEP 2: node reached: step along the route and start the turn in the same period
  * (no extra stop at every node), or finish if it was the goal. */
 static void enter_node(auto_ctx_t *ac, const graph_t *g, const sensor_data_t *sd,
                        const struct timespec *now, auto_output_t *out)
 {
-    advance_route(ac, sd);              // from_node is now the node we are at
-    if (ac->car.to_node == NO_NODE) {   // that was the goal
-        ac->phase = AUTO_DONE;          // TODO (#13): tell the GUI the mission is done
-        printf("Mission done\n");
+    advance_route(ac, sd);  // from_node is now the node we are at
+    status_send("NODE %c", g->nodes[ac->car.from_node].name);   // #13: where the car is
+    if (ac->car.to_node == NO_NODE) {   // end of the route: pickup or drop-off
+        finish_leg(ac, g, now);
         return;                         // out stays "stand still"
     }
     ac->turn   = turn_at(g, ac->route[ac->car.route_index - 1],
@@ -296,7 +396,8 @@ static void enter_node(auto_ctx_t *ac, const graph_t *g, const sensor_data_t *sd
 static void go_lost(auto_ctx_t *ac, const char *why)
 {
     ac->phase = AUTO_LOST;              // TODO (#13): tell the GUI
-    printf("LOST: %s\n", why);
+    ac->pose_known = false;             // #12: needs a POSE before the next mission
+    status_send("LOST: %s", why);
 }
 
 /* One period of auto mode: update the state and decide what to send */
@@ -367,6 +468,16 @@ static void auto_step(auto_ctx_t *ac, const graph_t *g, const sensor_data_t *sd,
     case AUTO_AT_NODE:                      // kept for step 3 (#12), which enters a route here
         enter_node(ac, g, sd, now, out);
         break;
+    
+
+    case AUTO_AT_PICKUP:                    // #12: stand still, then drive leg 2
+        if (ms_between(&ac->pickup_t, now) >= PICKUP_WAIT_MS) {
+            memcpy(ac->route, ac->leg2, (size_t)ac->leg2_len * sizeof ac->leg2[0]);
+            ac->route_len = ac->leg2_len;
+            ac->leg = 2;
+            begin_route(ac, sd);
+        }
+        break;
 
     case AUTO_TURN:
         turn_output(ac, out);
@@ -413,14 +524,19 @@ void *calculation_thread(void *ctx)
     static graph_t graph;       // static: too big for the thread stack
     static auto_ctx_t ac;       // zeroed: AUTO_IDLE
     auto_output_t out;
-    if (construct_graph(&graph) != 0)
-        return NULL;
+    if (construct_graph(&graph) != 0) return NULL;
+
+    // #12: where the car starts (changed later with the POSE command)
+    ac.pose_prev  = node_from_name(&graph, START_POSE_PREV);
+    ac.pose_node  = node_from_name(&graph, START_POSE_NODE);
+    ac.pose_known = true;
 
     // STEP 1: what the motor was last told, so the PD branch knows when to
     // send a motor command (-1 = unknown, forces a send). Audit #7.
     
     int last_brake = -1, last_speed = -1;
     int prev_auto  = 0;          // STEP 1: auto_mode last period, to detect entering auto (#6)
+    bool prev_obstacle = false;  // #16: obstacle seen last period, to report changes only
     
     struct timespec last_frame = {0};   // STEP 2 (#22): frame the last PD packet was based on
     // get the current time and set the clock to it
@@ -432,26 +548,56 @@ void *calculation_thread(void *ctx)
         struct timespec now;
         clock_gettime(CLOCK_MONOTONIC, &now);
         bool sensor_ok = get_sensor_data(&sd) == 0 && ms_between(&sd.timestamp, &now) < SENSOR_TIMEOUT_MS;
+        // #16: one obstacle check for both modes. The GUI is told when it changes.
+        bool obstacle = sensor_ok && sd.distance > OBSTACLE_DIST;
+        if (obstacle != prev_obstacle) {
+            if (obstacle)
+                status_send("OBSTACLE ahead, stopping");
+            else
+                status_send("OBSTACLE clear");
+            prev_obstacle = obstacle;
+        }
         camera_data_get(&cam);
         vision_from_camera(&cam, &now, &vd);
 
         static int period = 0;
-        if (++period % 10 == 0)
-            printf("[camera] left=%.1f right=%.1f\n", cam.distance_left, cam.distance_right);
+        if (++period % 10 == 0)          // #13: measurements to the GUI, twice a second
+            status_send_quiet("SENSOR dist=%u odo=%lu/%lu left=%.0f right=%.0f sensor=%s mode=%s phase=%s",
+                              (unsigned)sd.distance,
+                              (unsigned long)sd.odo_left_pulse, (unsigned long)sd.odo_right_pulse,
+                              cam.distance_left, cam.distance_right,
+                              sensor_ok ? "ok" : "missing",
+                              cmd.auto_mode ? "auto" : "manual",
+                              PHASE_NAMES[ac.phase]);
         if (cam.action != ROAD_NONE)
             printf("[camera] event %d\n", cam.action);
 
+        if (cmd.new_pose)                            // #12: the car was placed by hand
+            set_pose(&ac, &graph, &cmd);
+
         // #20: leaving auto mode ends the mission, so switching back doesn't resume it
         if (prev_auto && !cmd.auto_mode && mission_running(&ac)) {
+            if (ac.phase != AUTO_AT_PICKUP)
+                ac.pose_known = false;               // stopped somewhere along a road
             ac.phase     = AUTO_IDLE;
             ac.route_len = 0;
-            printf("Mission cancelled: switched to manual\n");
+            status_send("MISSION CANCELLED switched to manual");
         }
 
         if (!cmd.auto_mode) {
             if (cmd.new_mission)                     // #19: don't drop an order silently
-                printf("Mission refused: manual mode\n");
+                status_send("MISSION REFUSED manual mode");
+            if (cmd.drive != DRIVE_STOP && ac.pose_known) {   // #12: moved by hand
+                ac.pose_known = false;
+                status_send("POSE UNKNOWN after manual driving, send POSE");
+            }
             manual_directive(cmd.drive, &direction, &brake, &speed, &angle);
+            // #16: obstacle stop in manual mode too (req 12, 23). Only driving forward is
+            // blocked (FORWARD, LEFT, RIGHT), so the car can still back away from it.
+            if (obstacle && direction && speed > 0) {
+                brake = 1;
+                speed = 0;
+            }
             send_manual_steering(a->steering_fd, direction, brake, speed, angle);
             last_brake = brake;                          // STEP 1: the manual packet also sets the motor
             last_speed = speed;

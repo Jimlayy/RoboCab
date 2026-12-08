@@ -396,3 +396,12 @@ body:not(.manual) #manual-panel { display: none; }
 @media (prefers-reduced-motion: reduce) {
   button { transition: none; }
 }
+
+/* #13: measurements from the car, on their own line under the custom command */
+#telemetry {
+  display: block;
+  margin-top: 6px;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+  color: var(--log-ink);
+}
