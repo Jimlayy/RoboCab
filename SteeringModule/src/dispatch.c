@@ -1,7 +1,6 @@
 #include "dispatch.h"
 
 void dispatch_data(const uint8_t *payload, uint8_t payload_length){
-    printf("--- NEW DATA --- (message id: %u)\n", payload[MESSAGE_ID_IDX]);
     switch (payload[MESSAGE_ID_IDX])
     {   
 
@@ -20,11 +19,6 @@ void dispatch_data(const uint8_t *payload, uint8_t payload_length){
             get_motor_servo_data()->servo_pulse_width = servo_pw_w_offset;
         }
 
-        printf("Motor Direction: %u\n", get_motor_servo_data()->motor_dir);
-        printf("Motor Brake: %u\n", get_motor_servo_data()->motor_brake);
-        printf("Motor Speed: %u\n", get_motor_servo_data()->motor_speed);
-        printf("Servo PW: %u\n\n", get_motor_servo_data()->servo_pulse_width);
-
         get_motor_servo_data()->new_data_is_ready = 1;
         break;
 
@@ -42,9 +36,9 @@ void dispatch_data(const uint8_t *payload, uint8_t payload_length){
     break;
 
     case MOTOR_MSG_ID:   // [4, dir, brake, speed]
-        PORTB = (PORTB & ~((1 << PB2) | (1 << PB1)))
-            | (payload[2] << PB2) | (!payload[1] << PB1);
-        OCR0B = payload[3];
+        get_motor_servo_data()->motor_dir = payload[MOTOR_DIR_IDX];
+        get_motor_servo_data()->motor_brake = payload[MOTOR_BRAKE_IDX];
+        get_motor_servo_data()->new_data_is_ready = 1;
     break;
 
     case PKT_WHO_ARE_YOU:
