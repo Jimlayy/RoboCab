@@ -46,10 +46,4 @@ typedef enum {
 #define SHIFT_SCALER_Q_PID 21
 #define RECIPROCAL_R_PID ((1UL << SHIFT_SCALER_Q_ANGLE) / DT_MAX_VAL)
 
-#define ENABLE_HIGH     PORTD |= (1 << PD3); _delay_us(1)
-#define ENABLE_LOW      PORTD &= ~(1 << PD3); _delay_us(1)
-
-#define INSTRUCTION 0
-#define DATA 1
-
 #endif

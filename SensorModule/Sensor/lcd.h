@@ -5,7 +5,12 @@
 #include <stdbool.h>
 #include <util/delay.h>
 
-#include "definitions.h"
+// LCD macros
+#define ENABLE_HIGH     PORTD |= (1 << PD3); _delay_us(1)
+#define ENABLE_LOW      PORTD &= ~(1 << PD3); _delay_us(1)
+
+#define INSTRUCTION 0
+#define DATA 1
 
 void wait_for_low_busy_flag();
 

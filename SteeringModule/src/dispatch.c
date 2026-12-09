@@ -7,7 +7,7 @@ void dispatch_data(const uint8_t *payload, uint8_t payload_length){
     case MOTOR_SERVO_MSG_ID:  // motor and servo 
         get_motor_servo_data()->motor_dir = payload[MOTOR_DIR_IDX];
         get_motor_servo_data()->motor_brake = payload[MOTOR_BRAKE_IDX];
-        get_motor_servo_data()->motor_speed = payload[MOTOR_SPEED_IDX];
+        payload[MOTOR_SPEED_IDX] < TOP ? get_motor_servo_data()->motor_speed = payload[MOTOR_SPEED_IDX] : TOP - 1;
 
         uint16_t servo_pw_w_offset = (uint16_t)((payload[SERVO_PULSE_WIDTH_HB_IDX] << 8) + payload[SERVO_PULSE_WIDTH_LB_IDX]) + SERVO_TRIM_OFFSET;
 
