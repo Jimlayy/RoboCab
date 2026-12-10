@@ -4,6 +4,9 @@ Finds the black tape strips, keeps one stable line per strip and measures the
 distance to the nearest line on each side. camera.py feeds it frames from the
 Raspberry Pi Camera v2, and the tests in tests/ feed it images.
 """
+import json
+import os
+
 import cv2
 import numpy as np
 from events import is_horizontal
@@ -16,6 +19,50 @@ V_MAX = 100       # brightness (HSV V, 0-255) must be below this -> "black"
 S_MAX = 235       # saturation must be below this -> grey/black, not wooden frame or wall
 BH_MIN = 115       # pixel must be at least this much darker than its surroundings
 BH_KERNEL = 41    # px, must be wider than the tape appears in the image
+
+# ---- What counts as a red projected line (MODE = "red") ----
+H_TOL = 12        # hue (0-180) may be at most this far from pure red
+S_MIN = 100       # saturation must be above this -> clearly coloured, not white/grey floor
+V_MIN = 80        # brightness must be above this -> lit by the projector
+
+# The line type and its thresholds can be changed from the GUI (stream_server.py /tune)
+# and are saved here, so the values for a new track survive a restart.
+MODE = "tape"     # "tape" = black tape, "red" = red lines from a projector
+MODES = {"tape": ("V_MAX", "S_MAX", "BH_MIN"), "red": ("H_TOL", "S_MIN", "V_MIN")}
+TUNABLE = MODES["tape"] + MODES["red"]
+LIMITS = {"H_TOL": 90}   # hue is 0-180 in OpenCV, so a tolerance above 90 means "any colour"
+PARAMS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tape_params.json")
+
+
+def get_params():
+    return {"MODE": MODE, **{name: globals()[name] for name in TUNABLE}}
+
+
+def set_params(**values):
+    """Set the mode and/or any thresholds. Numbers are clamped to their range."""
+    global MODE
+    for name, value in values.items():
+        if name == "MODE":
+            if value not in MODES:
+                raise ValueError(f"MODE must be one of {list(MODES)}")
+            MODE = value
+        elif name in TUNABLE:
+            globals()[name] = max(0, min(LIMITS.get(name, 255), int(value)))
+
+
+def load_params():
+    """Read saved thresholds, if any. Missing or broken file = keep the defaults."""
+    try:
+        with open(PARAMS_FILE) as f:
+            set_params(**json.load(f))
+        print("Tejpvärden laddade:", get_params())
+    except (OSError, ValueError, TypeError):
+        pass
+
+
+def save_params():
+    with open(PARAMS_FILE, "w") as f:
+        json.dump(get_params(), f, indent=2)
 
 # ---- What counts as a strip ----
 MIN_LENGTH = 20   # px, shorter blobs are discarded
@@ -33,14 +80,19 @@ CLOSE_K = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 41))  # joins strips spl
 
 
 def tape_mask(frame):
-    """White where the image is black tape."""
+    """White where the image is a road line: black tape or red projection, depending on MODE."""
     hsv = cv2.cvtColor(cv2.GaussianBlur(frame, (5, 5), 0), cv2.COLOR_BGR2HSV)
-    s, v = hsv[..., 1], hsv[..., 2]
-    # Black-hat = (closing - image): large where something is darker than its surroundings.
-    # Large dark areas (wall, shadows) get low values, narrow dark strips get high values.
-    bh_k = cv2.getStructuringElement(cv2.MORPH_RECT, (BH_KERNEL, BH_KERNEL))
-    blackhat = cv2.morphologyEx(v, cv2.MORPH_BLACKHAT, bh_k, borderType=cv2.BORDER_REPLICATE)
-    mask = ((v < V_MAX) & (s < S_MAX) & (blackhat > BH_MIN)).astype(np.uint8) * 255
+    h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    if MODE == "red":
+        # Red wraps around the hue circle: close to 0 or close to 180.
+        red_hue = (h <= H_TOL) | (h >= 180 - H_TOL)
+        mask = (red_hue & (s > S_MIN) & (v > V_MIN)).astype(np.uint8) * 255
+    else:
+        # Black-hat = (closing - image): large where something is darker than its surroundings.
+        # Large dark areas (wall, shadows) get low values, narrow dark strips get high values.
+        bh_k = cv2.getStructuringElement(cv2.MORPH_RECT, (BH_KERNEL, BH_KERNEL))
+        blackhat = cv2.morphologyEx(v, cv2.MORPH_BLACKHAT, bh_k, borderType=cv2.BORDER_REPLICATE)
+        mask = ((v < V_MAX) & (s < S_MAX) & (blackhat > BH_MIN)).astype(np.uint8) * 255
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, OPEN_K)    # remove specks
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, CLOSE_K)  # fill holes and gaps
     return mask

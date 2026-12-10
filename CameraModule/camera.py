@@ -5,6 +5,7 @@ Press q in the preview window to quit.
 
 The image processing is in vision.py, so that it can be tested without a camera.
 """
+import threading
 import time
 
 import cv2
@@ -12,12 +13,14 @@ from picamera2 import Picamera2
 import events
 import vision
 from vision import DOT_CORDS, HEIGHT, WIDTH, LineSmoother, draw_lines, process
-from stream_server import frames, stream
+import stream_server
+from stream_server import frames, masks, stream
 
 
 SHOW_WINDOW = False  # False om Pi:n körs utan skärm (cv2.imshow kraschar då)
 
 
+vision.load_params()  # thresholds saved from the GUI, if any
 stream() # This starts a camera stream
 
 TUNE = False  # True: show the mask + sliders to tune the values live
@@ -33,6 +36,19 @@ time.sleep(1)  # let auto exposure and white balance settle
 
 # Lock exposure and white balance so the thresholds stay stable.
 picam2.set_controls({"AeEnable": False, "AwbEnable": False})
+
+
+def re_expose():
+    """Called from the GUI: let exposure and white balance adapt to new lighting, then lock again."""
+    def run():
+        picam2.set_controls({"AeEnable": True, "AwbEnable": True})
+        time.sleep(1.5)
+        picam2.set_controls({"AeEnable": False, "AwbEnable": False})
+        print("Exponering omräknad och låst")
+    threading.Thread(target=run, daemon=True).start()
+
+
+stream_server.on_expose = re_expose
 
 smoother = LineSmoother()
 
@@ -62,6 +78,10 @@ try:
         ok, jpg = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, 70])
         if ok:
             frames.put(jpg.tobytes())
+        if masks.viewers:   # only spend CPU on the mask while the GUI shows it
+            ok, jpg = cv2.imencode(".jpg", mask, [cv2.IMWRITE_JPEG_QUALITY, 60])
+            if ok:
+                masks.put(jpg.tobytes())
 
         if SHOW_WINDOW:
             cv2.imshow("camera", out)
