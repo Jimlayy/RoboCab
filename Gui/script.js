@@ -43,7 +43,13 @@ function connect() {
 
   // De fyra händelserna en WebSocket har:
   ws.onopen    = ()  => { setStatus(true);  log("[ansluten till bryggan]"); };
-  ws.onmessage = (e) => log("Pi: " + e.data);       // svar från Pi:n via bryggan
+  ws.onmessage = (e) => {
+    if (e.data.startsWith("SENSOR ")) {             // #13: measurements twice a second: show, don't log
+      document.getElementById("telemetry").textContent = e.data.slice(7);
+    } else {
+      log("Pi: " + e.data);                         // replies and status messages from the car
+    }
+  };
   ws.onclose   = ()  => { setStatus(false); log("[frånkopplad]"); };
   ws.onerror   = ()  => log("[fel – körs bridge.py?]");
 }
@@ -62,7 +68,14 @@ document.getElementById("msg").addEventListener("keydown", (e) => {
 
 connect();   // försök ansluta direkt när sidan laddas
 
- let start = null;
+// #18: heartbeat. The car stops in manual mode if it hears nothing from the GUI for
+// a second, so a lost laptop or wifi can't leave it driving.
+setInterval(() => {
+  if (ws && ws.readyState === WebSocket.OPEN)
+    ws.send("ALIVE");                    // ws.send, not send(), so it isn't logged
+}, 300);
+
+let start = null;
 let stop = null;
 
 function updateNodeColors(start, stop) {
@@ -99,7 +112,8 @@ function updateStartButton() {
 }
 
 startBtn.addEventListener("click", () => {
-  send(`START ${start} ${stop}`);
+  // The directions first, START last: START is what makes the car plan, so the
+  // directions must already be there when it arrives (audit #2).
   for (const node of nodes) {
     if (node.id === start) {
       send(`START_PREVIOUS ${node.previous}`);
@@ -107,6 +121,7 @@ startBtn.addEventListener("click", () => {
       send(`GOAL_PREVIOUS ${node.previous}`);
     }
   }
+  send(`START ${start} ${stop}`);
 });
 
 // Re-check whenever the connection status changes (script.js switches its class on/off)

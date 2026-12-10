@@ -19,6 +19,7 @@ WS_HOST = "0.0.0.0"     # där webbsidan ansluter
 WS_PORT = 8765
 
 PI_HOST = "10.42.0.1"   # <-- BYT till Pi:ns IP, t.ex. "192.168.1.42"
+#PI_HOST = "127.0.0.1" # För att testa komponenter kopplade till server/brygga/GUI lokalt utan bilen.
 PI_PORT = 5000
 
 
@@ -37,7 +38,8 @@ async def handle_browser(websocket):
     # 2a. Webbläsare -> Pi
     async def browser_to_pi():
         async for message in websocket:      # väntar på varje nytt meddelande
-            print("Webb -> Pi:", message)
+            if message != "ALIVE":
+                print("Webb -> Pi:", message)
             writer.write((message + "\n").encode("utf-8"))
             await writer.drain()             # se till att det faktiskt skickas
 

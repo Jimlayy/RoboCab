@@ -14,12 +14,13 @@ typedef enum {
     MOTOR_SERVO_MSG_ID = 1,
     PID_DATA_MSG_ID,
     PID_PARAM_MSG_ID,
+    MOTOR_MSG_ID,
 } MESSAGE_IDS;
 
 //MOTOR
 #define MOTOR_FREQ 500
 #define MOTOR_PRESCALER 64
-#define TOP (F_CPU / (2 * MOTOR_FREQ * MOTOR_PRESCALER))
+#define TOP (F_CPU / (2UL * MOTOR_FREQ * MOTOR_PRESCALER))
 
 //SERVO
 #define SERVO_PW_TIME_MS_MIN 1
@@ -44,11 +45,5 @@ typedef enum {
 //PID
 #define SHIFT_SCALER_Q_PID 21
 #define RECIPROCAL_R_PID ((1UL << SHIFT_SCALER_Q_ANGLE) / DT_MAX_VAL)
-
-#define ENABLE_HIGH     PORTD |= (1 << PD3); _delay_us(1)
-#define ENABLE_LOW      PORTD &= ~(1 << PD3); _delay_us(1)
-
-#define INSTRUCTION 0
-#define DATA 1
 
 #endif

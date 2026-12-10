@@ -23,11 +23,18 @@
     <button onclick="send('STATUS')">Status</button>
     <button onclick="send('PING')">Ping</button>
     <button onclick="send('TIME')">Tid</button>
+    <button onclick="send('SPEED DOWN')">Fart −</button>
+    <button onclick="send('SPEED UP')">Fart +</button>
+    <button onclick="send('POSE A B')">Bilen står på start (B)</button>
+    K<sub>p</sub> <input id="kp" type="number" min="0" max="255" value="1" style="width: 4em">
+    K<sub>d</sub> <input id="kd" type="number" min="0" max="255" value="0" style="width: 4em">
+    <button onclick="send('PID ' + document.getElementById('kp').value + ' ' + document.getElementById('kd').value)">Sätt PID</button>
   </p>
 
   <p>
     <input id="msg" placeholder="Eget kommando..." size="28">
     <button onclick="send(document.getElementById('msg').value)">Skicka</button>
+    <span id="telemetry">Inga mätvärden än</span>
   </p>
 
   <div id="log"></div>

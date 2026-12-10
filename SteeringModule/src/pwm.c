@@ -58,18 +58,16 @@ void init_servo(){
 void assign_pid_output(int32_t pid_output, uint8_t sensor_mode){
     switch (sensor_mode)
     {
-    case LINE_DISTANCE:
-        if ((int32_t)OCR1A + pid_output > SERVO_PULSE_WIDTH_MAX){
-            OCR1A = SERVO_PULSE_WIDTH_MAX;
-        } else if ((int32_t)OCR1A + pid_output < SERVO_PULSE_WIDTH_MIN){
-            OCR1A = SERVO_PULSE_WIDTH_MIN;
-        } else {
-            OCR1A = (int32_t)OCR1A + pid_output;
-        }
+    case LINE_DISTANCE: {
+        int32_t pw = (int32_t)SERVO_START_PULSE_WIDTH + pid_output;   // centre + correction
+        if      (pw > SERVO_PULSE_WIDTH_MAX) pw = SERVO_PULSE_WIDTH_MAX;
+        else if (pw < SERVO_PULSE_WIDTH_MIN) pw = SERVO_PULSE_WIDTH_MIN;
+        OCR1A = (uint16_t)pw;
     break;
+    }
     case JUNCTION_DISTANCE:
-        if ((int32_t)OCR0B + pid_output > OCR0A){
-            OCR0B = OCR0A - 1;  // don't assign full power to be able to change direction (not possible with 100% duty cycle)
+        if ((int32_t)OCR0B + pid_output > TOP){
+            OCR0B = TOP - 1;  // don't assign full power to be able to change direction (not possible with 100% duty cycle)
         } else if ((int32_t)OCR0B + pid_output < 0){
             OCR0B = 0;
         } else {

@@ -20,6 +20,10 @@ int send_packet(int fd, const uint8_t *data, uint8_t len);
  * Returns 0 on success, -1 on error. */
 int send_manual_steering(int fd, bool motor_dir, bool motor_brake, uint8_t speed, uint16_t angle);
 
-int send_autonomous_steering(int fd, uint8_t delta_t, uint8_t sensor_mode, uint16_t error);
+int send_pid_data(int fd, uint8_t dt_ms, uint8_t mode, int16_t measured, int16_t wanted);
+
+int send_pid_params(int fd, uint8_t kp, uint8_t kd);
+
+int send_motor(int fd, bool dir, bool brake, uint8_t speed);
 
 #endif

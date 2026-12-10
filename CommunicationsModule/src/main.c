@@ -5,8 +5,7 @@
  * starts one read thread per port and the calculation thread, then waits
  * until the program is stopped with Ctrl+C or a port fails.
  *
- * Usage: ./communications_module [sensor device] [steering device]
- *        defaults: /dev/ttyUSB0 /dev/ttyUSB1
+ * Usage: ./communications_module   (finds the two modules on /dev/ttyUSB0 and /dev/ttyUSB1)
  */
 #include <stdio.h>
 #include <string.h>
