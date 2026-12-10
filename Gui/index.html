@@ -137,6 +137,32 @@
   <p id="camera-row">
     <img src="http://10.42.0.1:8000/stream.mjpg" alt="Robocams camera stream" class="camera">
   </p>
+
+  <details id="tune-panel">
+    <summary>Kamerakalibrering (linjer)</summary>
+    <p>
+      Linjer:
+      <label><input type="radio" name="line-mode" value="tape"> Svart tejp</label>
+      <label><input type="radio" name="line-mode" value="red"> Röd projektion</label>
+    </p>
+    <p>Dra tills bara linjerna är vita i masken. Ändringarna gäller direkt; tryck Spara så finns de kvar efter omstart.</p>
+    <div data-mode="tape">
+      <label>V_MAX (hur mörkt) <input type="range" id="V_MAX" min="0" max="255"> <span></span></label>
+      <label>S_MAX (hur grått) <input type="range" id="S_MAX" min="0" max="255"> <span></span></label>
+      <label>BH_MIN (mörkare än omgivningen) <input type="range" id="BH_MIN" min="0" max="255"> <span></span></label>
+    </div>
+    <div data-mode="red">
+      <label>H_TOL (hur nära rött) <input type="range" id="H_TOL" min="0" max="90"> <span></span></label>
+      <label>S_MIN (hur färgstarkt) <input type="range" id="S_MIN" min="0" max="255"> <span></span></label>
+      <label>V_MIN (hur ljust) <input type="range" id="V_MIN" min="0" max="255"> <span></span></label>
+    </div>
+    <p>
+      <button onclick="tune('expose=1')">Ny exponering</button>
+      <button onclick="tune('save=1')">Spara</button>
+      <span id="tune-status"></span>
+    </p>
+    <img id="mask-img" alt="Tejpmask" class="camera">
+  </details>
   <!-- Laddas sist så att alla element ovanför redan finns när skriptet körs -->
   <script src="script.js"></script>
 </body>

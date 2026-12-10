@@ -175,3 +175,59 @@ document.addEventListener('keyup', (e) => {
     document.querySelector('#manual-panel ' + selector).classList.remove('pressed');
   }
 });
+
+// ---- Camera calibration: talks straight to the camera's web server (stream_server.py) ----
+const CAM_URL = "http://10.42.0.1:8000";
+const TUNABLE = ["V_MAX", "S_MAX", "BH_MIN", "H_TOL", "S_MIN", "V_MIN"];
+const tuneStatus = document.getElementById("tune-status");
+const modeRadios = document.querySelectorAll('input[name="line-mode"]');
+
+function showParams(params) {
+  for (const name of TUNABLE) {
+    const slider = document.getElementById(name);
+    slider.value = params[name];
+    slider.nextElementSibling.textContent = params[name];
+  }
+  // Only show the sliders that belong to the current line type
+  for (const radio of modeRadios) radio.checked = radio.value === params.MODE;
+  document.querySelectorAll("#tune-panel [data-mode]").forEach(group => {
+    group.hidden = group.dataset.mode !== params.MODE;
+  });
+}
+
+for (const radio of modeRadios) {
+  radio.addEventListener("change", () => tune(`MODE=${radio.value}`));
+}
+
+async function tune(query = "") {
+  try {
+    const res = await fetch(`${CAM_URL}/tune?${query}`);
+    showParams(await res.json());
+    tuneStatus.textContent = query.includes("save") ? "Sparat ✔" :
+                             query.includes("expose") ? "Exponering omräknad" : "";
+  } catch {
+    tuneStatus.textContent = "Når inte kameran (körs camera.py?)";
+  }
+}
+
+let tuneTimer = null;
+for (const name of TUNABLE) {
+  const slider = document.getElementById(name);
+  slider.addEventListener("input", () => {
+    slider.nextElementSibling.textContent = slider.value;
+    clearTimeout(tuneTimer);    // wait until the slider rests, so we don't send 50 requests
+    tuneTimer = setTimeout(() => tune(`${name}=${slider.value}`), 100);
+  });
+}
+
+// Only stream the mask while the panel is open, so the Pi doesn't encode it for nothing
+const tunePanel = document.getElementById("tune-panel");
+const maskImg = document.getElementById("mask-img");
+tunePanel.addEventListener("toggle", () => {
+  if (tunePanel.open) {
+    maskImg.src = `${CAM_URL}/mask.mjpg`;
+    tune();                     // fetch the current values
+  } else {
+    maskImg.removeAttribute("src");
+  }
+});
